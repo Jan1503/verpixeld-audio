@@ -15,25 +15,43 @@ looks like the RP2350 boards:
 ALSA through `libasound`: any card, e.g. a MAX98357A on I2S (`dtoverlay=max98357a`) or a USB DAC; the
 output is chosen on the panel (MORE). Packets go into a queue; a thread writes them to the device:
 
-- 30 ms are queued before playing starts. An empty queue is normal for a moment (the next packet is on its
+- 30 ms are queued before playing starts (more on a jittery link: every underrun adds 30 ms, up to 300; a quiet minute takes 10 off). An empty queue is normal for a moment (the next packet is on its
   way): the writer waits while the device still has sound. Only a device about to run dry counts as an
   underrun, and then the cushion is built up again.
-- Host and device clocks drift: queue plus device delay is held at about 65 ms by dropping or repeating one
-  frame per packet when it is more than 15 ms off.
+- Host and device clocks drift: queue plus device delay is held at the cushion plus about 35 ms by dropping or repeating one
+  frame per packet when it is more than 15 ms off. `lat` in `/status` is the delay it aims for.
 - Between streams it writes silence for 8 s (no amplifier pop), then closes the device.
 - `/status` shows `fill`, `underrun`, `overrun`, `jumps` (index jumps), `maxGap` (longest gap between packets
   in the last 5 s) and `senders` for diagnosis.
 
 ## Panel page
 
-`wwwroot/`, shown by Chromium in kiosk mode, 1280×720 landscape: PLAY, FAVS, RADIO, WALL, MORE.
+`wwwroot/`, shown by Chromium in kiosk mode, 1280×720 landscape. The bigger pages use verpixeld's API
+through the panel service (`/vp/*`, forwarded to the address verpixeld sends as `VAPI` or the one set on MORE):
 
-- Screensaver after 30 s without a touch, or a tap on the cover: clock with the wall picture, or cover,
-  title and spectrum for music and radio. The touch that ends it does nothing else (the click that follows
-  is swallowed too).
-- Long list names scroll back and forth; the WALL page marks the default layout.
-- MORE: sleep timer, A/V sync, alarm, screen brightness, light sensor ("In the dark" share), screensaver,
-  sound output, what the four keys do, Wi-Fi.
+- **PLAY**: cover (full size from verpixeld over the protocol's 80x80), title, progress, transport, volume, the
+  film's audio track, what the queue plays next. Volume, mute and the volume keys set verpixeld's volume
+  (it reaches every panel that plays the sound); Next plays the queue's next song while it holds songs.
+- **FAVS**: verpixeld's favorites.
+- **RADIO**: own stations as logo cards (play, edit, sort, delete), discover (top worldwide, Germany,
+  genres, countries, recently played), search with the on-screen keyboard (radio-browser.info through
+  verpixeld), star to save, the stream's current title with "Remember".
+- **MUSIC**: YouTube Music search with thumbnails; play now, next or last; "Video on wall" or sound only. The
+  queue lives in the service and moves on when a song ends by itself; a song verpixeld cannot play is
+  skipped with a note. While something else plays, the queue waits until Next starts it. "Heard" and "Remembered" list the
+  radio songs; tap one to search for it.
+- **LIBRARY**: the media share; films play on the wall, music as sound.
+- **WALL**: the wall live, wall on/off, visualizer, night mode, brightness; layouts as tiles (hold one to
+  make it the default), running extensions with stop and restart.
+- **CAMS**: go2rtc (Frigate) cameras as stills; tap for live (the `_sub` stream, "HD" for the main one).
+  The list comes through the service (`/cam/*`), pictures and video straight from go2rtc. No screensaver here.
+- **MORE**: sleep timer, A/V sync, alarm (window with hour and minute wheels, weekdays, station, volume,
+  fade, "Try it"), which panels play the sound, screen brightness, light sensor, screensaver style, weather
+  place, sound output, what the four keys do, Wi-Fi, the verpixeld and camera addresses.
+- Screensaver after 30 s without a touch, or a tap on the cover: the wall picture, cover with title and
+  spectrum for music and radio, or a big clock with the date and the weather (open-meteo.com). The touch
+  that ends it does nothing else (the click that follows is swallowed too).
+- Long names scroll back and forth; the WALL page marks the default layout.
 - Wi-Fi through NetworkManager (`nmcli`) with an on-screen keyboard; the setup grants the service user the
   NetworkManager actions (polkit) and turns Wi-Fi power saving off.
 - Backlight: own level × the wall's share ("Dim with wall" in verpixeld) × the room's light (sensor on).

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
   <title>verpixeld audio</title>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="pages.css">
 </head>
 <body>
   <header class="top">
@@ -20,7 +21,7 @@
     <!-- PLAY -->
     <section id="page-play" class="page active">
       <div class="play">
-        <div class="cover-box"><canvas id="cover" width="80" height="80"></canvas><div id="cover-none" class="cover-none" data-icon="note"></div></div>
+        <div class="cover-box"><canvas id="cover" width="80" height="80"></canvas><div id="cover-none" class="cover-none" data-icon="note"></div><img id="cover-hi" class="cover-hi" alt="" hidden></div>
         <div class="play-right">
           <div id="title" class="title">Nothing playing</div>
           <div class="progress-row">
@@ -43,43 +44,129 @@
             <button class="chip" data-key="6" id="chip-shuffle">Shuffle</button>
             <button class="chip" data-key="7" id="chip-repeat">Repeat</button>
             <button class="chip" data-key="16" id="chip-save"><span data-icon="heart"></span> Remember</button>
+            <button class="chip" id="chip-audio" hidden>Audio</button>
           </div>
+          <div id="play-queue" class="play-queue"></div>
         </div>
       </div>
     </section>
 
-    <!-- FAVS / RADIO -->
-    <section id="page-favs" class="page"><div class="grid" id="list-1"></div></section>
-    <section id="page-radio" class="page"><div class="grid" id="list-2"></div></section>
+    <!-- FAVS -->
+    <section id="page-favs" class="page"><div id="fav-cards" class="cards" hidden></div><div class="grid" id="list-1"></div></section>
 
-    <!-- WALL -->
+    <!-- RADIO: own stations with logos, discover (top, Germany, genres, countries), search -->
+    <section id="page-radio" class="page split">
+      <nav class="side" id="radio-nav">
+        <button class="side-btn on" data-radio="mine">My stations</button>
+        <button class="side-btn" data-radio="top">Top worldwide</button>
+        <button class="side-btn" data-radio="local">Germany</button>
+        <button class="side-btn" data-radio="genres">Genres</button>
+        <button class="side-btn" data-radio="countries">Countries</button>
+        <button class="side-btn" data-radio="recent">Recently played</button>
+        <button class="side-btn" data-radio="search"><span data-icon="search"></span> Search</button>
+      </nav>
+      <div class="split-main">
+        <div class="bar">
+          <span id="radio-heading" class="bar-title">My stations</span>
+          <span id="radio-now" class="now-chip"></span>
+          <button class="toggle small" id="radio-edit">Edit</button>
+        </div>
+        <div id="radio-results" class="cards"></div>
+        <div class="grid" id="list-2" hidden></div>
+      </div>
+    </section>
+
+    <!-- MUSIC: YouTube Music search, queue, history -->
+    <section id="page-music" class="page split right">
+      <div class="split-main">
+        <div class="bar">
+          <button class="toggle small" id="music-search"><span data-icon="search"></span> Search</button>
+          <span class="seg">
+            <button class="toggle small on" data-kind="songs">Songs</button>
+            <button class="toggle small" data-kind="videos">Music videos</button>
+          </span>
+          <button class="toggle small on" data-music="results">Results</button>
+          <button class="toggle small" data-music="history">Heard</button>
+          <button class="toggle small" data-music="saved">Remembered</button>
+          <span class="spacer"></span>
+          <button class="toggle small" id="music-video">Video on wall</button>
+        </div>
+        <div id="music-results" class="cards cards-3"></div>
+      </div>
+      <aside class="queue">
+        <div class="bar"><span class="bar-title">Queue</span><span class="spacer"></span>
+          <button class="sbtn small" id="queue-skip" data-icon="next" title="Skip"></button>
+          <button class="sbtn small" id="queue-clear" data-icon="trash" title="Clear"></button></div>
+        <div id="queue-list" class="queue-list"></div>
+      </aside>
+    </section>
+
+    <!-- LIBRARY: the media share -->
+    <section id="page-library" class="page">
+      <div class="bar">
+        <button class="sbtn small" id="lib-up" data-icon="up"></button>
+        <span id="lib-path" class="bar-title crumbs">Media</span>
+        <span class="spacer"></span>
+        <button class="toggle small" id="lib-filter"><span data-icon="search"></span> <span id="lib-filter-text">Filter</span></button>
+      </div>
+      <div id="lib-dirs" class="tiles"></div>
+      <div id="lib-files" class="rows"></div>
+    </section>
+
+    <!-- WALL: live picture, controls, layout gallery, running extensions -->
     <section id="page-wall" class="page">
       <div class="wall">
         <div class="wall-controls">
-          <button class="toggle" id="wall-power" data-key="11">Wall</button>
-          <button class="toggle" id="wall-vis" data-key="13">Visualizer</button>
+          <canvas id="wall-live" class="wall-live" width="320" height="160"></canvas>
+          <div class="toggle-row">
+            <button class="toggle" id="wall-power" data-key="11">Wall</button>
+            <button class="toggle" id="wall-vis" data-key="13">Visualizer</button>
+          </div>
+          <button class="toggle" id="night-mode">Night mode</button>
           <label class="slider-label">Brightness <span id="wall-bright-label">--</span></label>
           <input type="range" id="wall-bright" min="0" max="100" value="50">
         </div>
-        <div class="grid grid-2" id="list-3"></div>
+        <div class="wall-right">
+          <div class="bar"><span class="bar-title">Layouts</span><span class="hint">Hold a layout to make it the default.</span></div>
+          <div id="layout-tiles" class="tiles tiles-3"></div>
+          <div class="grid grid-2" id="list-3"></div>
+          <div class="bar"><span class="bar-title">Running</span></div>
+          <div id="running" class="rows"></div>
+        </div>
       </div>
     </section>
 
-    <!-- MORE -->
-    <section id="page-more" class="page">
-      <div class="more">
-        <div class="card">
+    <!-- CAMS: go2rtc snapshots, tap for live -->
+    <section id="page-cams" class="page">
+      <div id="cam-grid" class="cam-grid"></div>
+    </section>
+
+    <!-- MORE: one section at a time, so nothing scrolls -->
+    <section id="page-more" class="page split">
+      <nav class="side" id="more-nav">
+        <button class="side-btn on" data-more="playback">Playback</button>
+        <button class="side-btn" data-more="alarm">Alarm &amp; speakers</button>
+        <button class="side-btn" data-more="screen">Screen</button>
+        <button class="side-btn" data-more="saver">Screensaver</button>
+        <button class="side-btn" data-more="keys">Sound &amp; keys</button>
+        <button class="side-btn" data-more="net">Connections</button>
+      </nav>
+      <div class="split-main more-main">
+        <div class="more-sec on" id="more-playback">
           <h3>Playback</h3>
           <div class="row"><span>Sleep timer</span><button class="toggle" id="sleep" data-key="8">Off</button></div>
           <div class="row"><span>A/V sync</span>
             <span class="stepper"><button class="sbtn" data-sync="-20">−</button><span id="sync">0 ms</span><button class="sbtn" data-sync="20">+</button></span></div>
-          <div class="row"><span>Alarm</span><button class="toggle" id="alarm" data-key="14">Off</button></div>
-          <div class="row"><span>Alarm time</span>
-            <span class="stepper"><button class="sbtn" data-alarm="-60">−h</button><button class="sbtn" data-alarm="-5">−</button>
-              <span id="alarm-time">--:--</span>
-              <button class="sbtn" data-alarm="5">+</button><button class="sbtn" data-alarm="60">+h</button></span></div>
+          <div class="hint">Moves the sound against the picture for films. Sleep steps through off, 15, 30, 60 and 90 minutes.</div>
         </div>
-        <div class="card">
+        <div class="more-sec" id="more-alarm">
+          <h3>Alarm</h3>
+          <div class="row"><span>Alarm</span><button class="toggle" id="alarm" data-key="14">Off</button></div>
+          <div class="row"><span>Time, days, station</span><button class="toggle" id="alarm-edit"><span id="alarm-time">--:--</span></button></div>
+          <h3>Speakers</h3>
+          <div id="speakers" class="rows"></div>
+        </div>
+        <div class="more-sec" id="more-screen">
           <h3>Screen</h3>
           <label class="slider-label">Brightness <span id="screen-label">--</span></label>
           <input type="range" id="screen" min="5" max="100" value="80">
@@ -89,18 +176,29 @@
             <label class="slider-label">In the dark <span id="auto-min-label">--</span></label>
             <input type="range" id="auto-min" min="5" max="100" value="20">
           </div>
-          <div class="row"><span>Spectrum in screensaver</span><button class="toggle" id="saver-spec">On</button></div>
-          <div class="row"><span>Screensaver after</span>
-            <select id="saver-sec"><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="0">never</option></select></div>
         </div>
-        <div class="card">
+        <div class="more-sec" id="more-saver">
+          <h3>Screensaver</h3>
+          <div class="row"><span>Shows</span>
+            <select id="saver-mode"><option value="auto">Wall picture, cover for music</option><option value="clock">Clock and weather</option><option value="wall">Wall picture</option></select></div>
+          <div class="row"><span>After</span>
+            <select id="saver-sec"><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="0">never</option></select></div>
+          <div class="row"><span>Spectrum</span><button class="toggle" id="saver-spec-btn">On</button></div>
+          <div class="row"><span>Weather</span><button class="toggle" id="weather-place">Set place</button></div>
+        </div>
+        <div class="more-sec" id="more-keys">
           <h3>Sound &amp; keys</h3>
           <div class="row"><span>Output</span><select id="output"></select></div>
-          <div class="row"><span>F1</span><select class="keysel" data-k="0"></select></div>
-          <div class="row"><span>F2</span><select class="keysel" data-k="1"></select></div>
-          <div class="row"><span>F3</span><select class="keysel" data-k="2"></select></div>
-          <div class="row"><span>O</span><select class="keysel" data-k="3"></select></div>
+          <div class="row"><span>Key F1</span><select class="keysel" data-k="0"></select></div>
+          <div class="row"><span>Key F2</span><select class="keysel" data-k="1"></select></div>
+          <div class="row"><span>Key F3</span><select class="keysel" data-k="2"></select></div>
+          <div class="row"><span>Key O</span><select class="keysel" data-k="3"></select></div>
+        </div>
+        <div class="more-sec" id="more-net">
+          <h3>Connections</h3>
           <div class="row"><span>Wi-Fi <span id="wifi-short" class="hint"></span></span><button class="toggle" id="wifi-open">Set up</button></div>
+          <div class="row"><span>verpixeld <span id="vp-url" class="hint"></span></span><button class="toggle" id="vp-url-edit">Change</button></div>
+          <div class="row"><span>Cameras <span id="cam-url" class="hint"></span></span><button class="toggle" id="cam-url-edit">Change</button></div>
           <div class="info" id="info"></div>
         </div>
       </div>
@@ -111,16 +209,20 @@
     <button class="tab active" data-page="play">PLAY</button>
     <button class="tab" data-page="favs">FAVS</button>
     <button class="tab" data-page="radio">RADIO</button>
+    <button class="tab" data-page="music">MUSIC</button>
+    <button class="tab" data-page="library">LIBRARY</button>
     <button class="tab" data-page="wall">WALL</button>
+    <button class="tab" data-page="cams">CAMS</button>
     <button class="tab" data-page="more">MORE</button>
   </nav>
 
   <!-- Screensaver -->
   <div id="saver" class="saver">
     <canvas id="saver-pic"></canvas>
-    <div id="saver-cover-box" class="saver-cover-box"><canvas id="saver-cover" width="80" height="80"></canvas></div>
+    <div id="saver-cover-box" class="saver-cover-box"><canvas id="saver-cover" width="80" height="80"></canvas><img id="saver-cover-hi" class="cover-hi" alt="" hidden></div>
     <div id="saver-clock" class="saver-clock">--:--</div>
     <div id="saver-title" class="saver-title"></div>
+    <div id="saver-weather" class="saver-weather"></div>
     <canvas id="saver-spec" class="saver-spec" width="1280" height="160"></canvas>
   </div>
 
@@ -151,8 +253,82 @@
     </div>
   </div>
 
+  <!-- Text entry with the on-screen keyboard (search, addresses, place) -->
+  <div id="entry" class="overlay">
+    <div class="overlay-head">
+      <span id="entry-title" class="wifi-title">Search</span>
+      <span class="spacer"></span>
+      <button class="toggle" id="entry-cancel">Cancel</button>
+      <button class="toggle on" id="entry-done">Search</button>
+    </div>
+    <div class="entry-body">
+      <div id="entry-text" class="wifi-pw entry-text"></div>
+      <div id="entry-hints" class="entry-hints"></div>
+      <div id="entry-kbd" class="kbd"></div>
+    </div>
+  </div>
+
+  <!-- Alarm -->
+  <div id="alarm-box" class="overlay">
+    <div class="overlay-head">
+      <span class="wifi-title">Alarm</span>
+      <span class="spacer"></span>
+      <button class="toggle" id="alarm-test">Try it</button>
+      <button class="toggle" id="alarm-cancel">Cancel</button>
+      <button class="toggle on" id="alarm-save">Save</button>
+    </div>
+    <div class="alarm-body">
+      <div class="wheels">
+        <div class="wheel" id="wheel-h"></div>
+        <span class="wheel-colon">:</span>
+        <div class="wheel" id="wheel-m"></div>
+      </div>
+      <div class="alarm-side">
+        <div class="row"><span>On</span><button class="toggle" id="alarm-on">On</button></div>
+        <div class="days" id="alarm-days"></div>
+        <div class="row"><span>Station</span><select id="alarm-station"></select></div>
+        <label class="slider-label">Volume <span id="alarm-vol-label">40 %</span></label>
+        <input type="range" id="alarm-vol" min="5" max="100" value="40">
+        <div class="row"><span>Fade in</span>
+          <select id="alarm-fade"><option value="0">no</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
+        <div id="alarm-msg" class="hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- A choice from a list (audio track) -->
+  <div id="pick" class="overlay">
+    <div class="overlay-head">
+      <span id="pick-title" class="wifi-title">Choose</span>
+      <span class="spacer"></span>
+      <button class="toggle" id="pick-cancel">Close</button>
+    </div>
+    <div id="pick-list" class="rows pick-list"></div>
+  </div>
+
+  <!-- Camera live -->
+  <div id="cam-live" class="overlay cam-live">
+    <video id="cam-video" autoplay muted playsinline></video>
+    <img id="cam-mjpeg" alt="">
+    <div class="cam-live-head">
+      <span id="cam-name" class="cam-live-name"></span>
+      <button class="toggle" id="cam-hd">HD</button>
+      <button class="toggle" id="cam-close">Close</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
   <div id="offline" class="offline">Waiting for the panel service…</div>
   <script src="app.js"></script>
+  <script src="ui.js"></script>
   <script src="wifi.js"></script>
+  <script src="radio.js"></script>
+  <script src="music.js"></script>
+  <script src="library.js"></script>
+  <script src="wall.js"></script>
+  <script src="cams.js"></script>
+  <script src="more.js"></script>
+  <script src="play.js"></script>
+  <script src="favs.js"></script>
 </body>
 </html>

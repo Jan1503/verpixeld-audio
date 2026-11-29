@@ -13,7 +13,34 @@ namespace VerpixeldAudio;
 /// </summary>
 public sealed class AudioPlayer : IDisposable
 {
-    public const int TargetMs = 65;
+    /// <summary>Delay the device itself adds on top of the cushion (ALSA buffer), roughly.</summary>
+    private const int DeviceMs = 35;
+
+    /// <summary>
+    ///     The cushion for network jitter, in ms: 30 on a cable. Every underrun adds 30 (Wi-Fi with a far
+    ///     access point needs 100–250), up to 300; a minute without one takes 10 off again.
+    /// </summary>
+    public int CushionMs { get; private set; } = MinCushionMs;
+    private const int MinCushionMs = 30, MaxCushionMs = 300;
+    private DateTime _lastUnderrun = DateTime.MinValue, _lastShrink = DateTime.UtcNow;
+
+    /// <summary>Total delay from packet to speaker the player aims for (for /status).</summary>
+    public int TargetMs => CushionMs + DeviceMs;
+
+    private void GrowCushion()
+    {
+        _lastUnderrun = DateTime.UtcNow;
+        CushionMs = Math.Min(MaxCushionMs, CushionMs + 30);
+    }
+
+    private void ShrinkCushion()
+    {
+        var now = DateTime.UtcNow;
+        if (CushionMs <= MinCushionMs || now - _lastUnderrun < TimeSpan.FromMinutes(1) ||
+            now - _lastShrink < TimeSpan.FromMinutes(1)) return;
+        _lastShrink = now;
+        CushionMs = Math.Max(MinCushionMs, CushionMs - 10);
+    }
     private const int Rate = 48000;
     private const int Frames = PixToneProtocol.FramesPerPacket;
     private const int SilenceKeepMs = 8000;
@@ -120,7 +147,7 @@ public sealed class AudioPlayer : IDisposable
     }
 
     /// <summary>Frames queued before playing starts (and again after an underrun): the cushion for network jitter.</summary>
-    private const int PrefillFrames = Rate * 30 / 1000;
+    private int PrefillFrames => Rate * CushionMs / 1000;
 
     /// <summary>Below this much in the device, an empty queue is a real underrun; above it the writer waits.</summary>
     private const int DeviceLowFrames = Rate * 8 / 1000;
@@ -139,6 +166,7 @@ public sealed class AudioPlayer : IDisposable
         var mono = new float[Frames];
         var noAlsa = false;
         var playing = false;
+        var playingSince = DateTime.MinValue;
         while (!_stop)
         {
             try
@@ -156,7 +184,15 @@ public sealed class AudioPlayer : IDisposable
                 lock (_gate)
                 {
                     queued = QueuedFramesLocked();
-                    if (!playing && queued >= PrefillFrames) playing = true;
+                    if (!playing && queued >= PrefillFrames)
+                    {
+                        // Start with the newest cushion only: what piled up while the device opened (or
+                        // during a gap) is late already and would only add delay.
+                        while (_queue.Count > 1 && QueuedFramesLocked() - _queue.Peek().Length / 4 >= PrefillFrames)
+                            _queue.Dequeue();
+                        playing = true;
+                        playingSince = DateTime.UtcNow;
+                    }
                     if (playing && _queue.Count > 0) block = _queue.Dequeue();
                     else if (pcm == IntPtr.Zero) Monitor.Wait(_gate, 100);
                 }
@@ -175,7 +211,12 @@ public sealed class AudioPlayer : IDisposable
                                 if (_queue.Count == 0) Monitor.Wait(_gate, 2);
                             continue;
                         }
-                        if (Live) Underruns++;
+                        // The first seconds after a start (device opening, the stream settling) do not count.
+                        if (Live && DateTime.UtcNow - playingSince > TimeSpan.FromSeconds(3))
+                        {
+                            Underruns++;
+                            GrowCushion();
+                        }
                         playing = false;
                     }
                     // Not playing (a gap, or filling the cushion): silence keeps the clock running for a
@@ -208,6 +249,7 @@ public sealed class AudioPlayer : IDisposable
                 var frames = block.Length / 4;
                 Buffer.BlockCopy(block, 0, work, 0, block.Length);
                 frames = Correct(pcm, work, frames);
+                if (frames == 0) continue; // skipped: far behind
                 ApplyGain(work, frames, mono);
                 Tap?.Invoke(mono.AsSpan(0, Math.Min(frames, mono.Length)).ToArray());
 
@@ -251,7 +293,11 @@ public sealed class AudioPlayer : IDisposable
     private int Correct(IntPtr pcm, byte[] work, int frames)
     {
         var total = Delay(pcm) + QueuedFrames;
+        ShrinkCushion();
         var target = TargetMs * Rate / 1000;
+        // Far too late (a burst after a stall): skip this packet altogether.
+        if (total > target + Rate * 50 / 1000)
+            return 0;
         if (total > target + Rate * 15 / 1000 && frames > 2)
             return frames - 1; // drop the last frame
         if (total < target - Rate * 15 / 1000 && frames < Frames + 1)

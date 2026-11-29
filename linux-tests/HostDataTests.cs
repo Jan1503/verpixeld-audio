@@ -181,6 +181,24 @@ public class MoreHostDataTests
     }
 
     [Fact]
+    public void Api_address_comes_through_and_junk_is_ignored()
+    {
+        var h = new HostData();
+        h.Apply(PixToneProtocol.ApiPacket("https://192.168.10.64:5006"));
+        Assert.Equal("https://192.168.10.64:5006", h.HostUrl);
+        h.Apply(PixToneProtocol.ApiPacket("javascript:alert(1)"));
+        Assert.Equal("https://192.168.10.64:5006", h.HostUrl);
+    }
+
+    [Fact]
+    public void Settings_clean_addresses_and_screensaver()
+    {
+        var s = new PanelSettings { VerpixeldUrl = " https://192.168.10.64:5006/ ", SaverMode = "bogus" }.Clean();
+        Assert.Equal("https://192.168.10.64:5006", s.VerpixeldUrl);
+        Assert.Equal("auto", s.SaverMode);
+    }
+
+    [Fact]
     public void Long_names_win_when_complete()
     {
         var h = new HostData();

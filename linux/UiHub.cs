@@ -21,12 +21,22 @@ public sealed class UiHub
     private volatile bool _dirty = true;
     private long _sentSpectrum;
     private readonly WifiService _wifi;
+    private readonly HostApi _api;
+    private readonly MusicQueue _queue;
+    private readonly WeatherService _weather;
 
-    public UiHub(Board board, ILogger log)
+    public UiHub(Board board, ILogger log, HostApi api, MusicQueue queue, WeatherService weather)
     {
         _board = board;
         _log = log;
+        _api = api;
+        _queue = queue;
+        _weather = weather;
         _wifi = new WifiService(log);
+        queue.Changed += () => _dirty = true;
+        queue.Notice += text => Broadcast(true, Encoding.UTF8.GetBytes(
+            new JsonObject { ["t"] = "toast", ["msg"] = text, ["bad"] = true }.ToJsonString()));
+        weather.Changed += () => _dirty = true;
         board.Host.Changed += () => _dirty = true;
         board.LocalChanged += () => _dirty = true;
         board.Host.CoverChanged += () => Broadcast(false, CoverFrame());
@@ -158,6 +168,13 @@ public sealed class UiHub
                 case "wifi":
                     _ = Task.Run(() => Wifi(m));
                     break;
+                case "log":
+                    // Errors from the kiosk page, so they show in the journal.
+                    _log.LogWarning("page: {Message}", ((string?)m["msg"] ?? "").ReplaceLineEndings(" "));
+                    break;
+                case "queue":
+                    _ = Task.Run(() => Queue(m));
+                    break;
                 case "set":
                     _board.Update(s =>
                     {
@@ -167,6 +184,16 @@ public sealed class UiHub
                         if (m["autoMinimum"] is { } am) s.AutoMinimum = (int)am;
                         if (m["keys"] is JsonArray keys) s.Keys = keys.Select(k => (string?)k ?? "none").ToArray();
                         if (m["name"] is { } n) s.Name = ((string?)n ?? "").Trim();
+                        if (m["vpUrl"] is { } vp) s.VerpixeldUrl = (string?)vp ?? "";
+                        if (m["camUrl"] is { } cam) s.CamerasUrl = (string?)cam ?? "";
+                        if (m["saverMode"] is { } sm) s.SaverMode = (string?)sm ?? "auto";
+                        if (m["weatherPlace"] is { } wp)
+                        {
+                            s.WeatherPlace = (string?)wp ?? "";
+                            s.WeatherLat = (double?)m["weatherLat"] ?? 0;
+                            s.WeatherLon = (double?)m["weatherLon"] ?? 0;
+                            _weather.Refresh();
+                        }
                     });
                     break;
             }
@@ -174,6 +201,39 @@ public sealed class UiHub
         catch (Exception ex)
         {
             _log.LogDebug("ui message: {Message}", ex.Message);
+        }
+    }
+
+    /// <summary>The music queue: add (now, next, last), remove, clear, skip.</summary>
+    private async Task Queue(JsonNode m)
+    {
+        try
+        {
+            switch ((string?)m["op"])
+            {
+                case "add":
+                    var item = new MusicQueue.Item((string?)m["id"] ?? "", (string?)m["url"] ?? "",
+                        (string?)m["title"] ?? "", (string?)m["artist"] ?? "", (string?)m["duration"],
+                        (bool?)m["video"] ?? false);
+                    if (item.Url.Length > 0) await _queue.Add(item, (string?)m["where"] ?? "last");
+                    break;
+                case "remove":
+                    _queue.Remove((int?)m["index"] ?? -1);
+                    break;
+                case "clear":
+                    _queue.Clear();
+                    break;
+                case "skip":
+                    await _queue.Skip();
+                    break;
+                case "video":
+                    await _queue.SetVideo((bool?)m["on"] ?? false);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("queue: {Message}", ex.Message);
         }
     }
 
@@ -273,7 +333,15 @@ public sealed class UiHub
             ["lightShare"] = Math.Round(_board.LightFactor * 100),
             ["name"] = Status.Name(_board),
             ["ip"] = Status.LocalIp(),
-            ["version"] = Status.Version
+            ["version"] = Status.Version,
+            ["vpUrl"] = _api.BaseUrl,
+            ["vpUrlSet"] = _board.Settings.VerpixeldUrl,
+            ["camUrl"] = _api.CamerasUrl,
+            ["camUrlSet"] = _board.Settings.CamerasUrl,
+            ["saverMode"] = _board.Settings.SaverMode,
+            ["weatherPlace"] = _board.Settings.WeatherPlace,
+            ["weather"] = _weather.Now?.DeepClone(),
+            ["queue"] = _queue.Json()
         };
     }
 

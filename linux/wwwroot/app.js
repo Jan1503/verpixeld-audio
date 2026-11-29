@@ -20,7 +20,18 @@ const ICON = {
   speaker: '<path d="M3 9.5v5h4l5.5 4.5v-14L7 9.5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   mute: '<path d="M3 9.5v5h4l5.5 4.5v-14L7 9.5z"/><path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   heart: '<path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/>',
-  note: '<path d="M9 17.5V6l11-2.5v11.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15" r="2.5"/>'
+  note: '<path d="M9 17.5V6l11-2.5v11.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15" r="2.5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15 15l5.5 5.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+  trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  up: '<path d="M12 5l-7 7h4.5v7h5v-7H19z"/>',
+  star: '<path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z"/>',
+  plus: '<path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/>',
+  queue: '<path d="M4 6h11v2H4zM4 11h11v2H4zM4 16h7v2H4zM17 13l5 3.5-5 3.5z"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
+  film: '<path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 9h16M4 15h16M8 5v14M16 5v14" stroke="currentColor" stroke-width="1.5"/>',
+  camera: '<path d="M3 8h4l2-2.5h6L17 8h4v11H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[name]}</svg>`;
 function setIcon(el, name) {
@@ -59,6 +70,7 @@ function connect() {
       const m = JSON.parse(ev.data);
       if (m.t === 'state') { st = m; stAt = Date.now(); clockAt = parseClock(m.clock); render(); }
       else if (m.t === 'saver') setSaver(!saverOn);
+      else if (m.t === 'toast' && typeof toast === 'function') toast(m.msg, !!m.bad);
       else if (m.t === 'wifi' && typeof wifiMessage === 'function') wifiMessage(m);
       return;
     }
@@ -71,6 +83,10 @@ function connect() {
 }
 
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+// Script errors go to the service's log (journalctl -u verpixeld-audio): the kiosk has no console.
+window.addEventListener('error', e => send({ t: 'log', msg: `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})` }));
+window.addEventListener('unhandledrejection', e => send({ t: 'log', msg: `promise: ${e.reason && e.reason.message || e.reason}` }));
 function key(k, arg = 0, gen = 0) { send({ t: 'key', key: k, arg, gen }); }
 
 // ---- pictures -----------------------------------------------------------------------------------
@@ -194,14 +210,20 @@ function setOn(id, on) { $(id).classList.toggle('on', !!on); }
 function render() {
   if (!st) return;
   $('online').classList.toggle('on', st.online);
-  $('top-title').textContent = st.title || '';
-  $('title').textContent = st.title || (st.state ? '' : 'Nothing playing');
-  $('vol-badge').innerHTML = st.muted ? icon('mute') : `${icon('speaker')} ${st.vol}`;
-  if (!sliderBusy.vol) { $('vol').value = st.vol; $('vol-label').textContent = st.vol; }
-  setIcon($('btn-mute'), st.muted ? 'mute' : 'speaker');
+  // verpixeld keeps sending the last title after a stop; show it only while something plays.
+  const playingTitle = st.state ? st.title || '' : '';
+  $('top-title').textContent = playingTitle;
+  $('title').textContent = playingTitle || (st.state ? '' : 'Nothing playing');
+  // The volume that is heard: verpixeld's (it sets every panel that plays the sound) once its address is
+  // known; the panel's own without it.
+  const rv = window.remoteVolume;
+  const vol = rv ? rv.vol : st.vol, muted = rv ? rv.muted : st.muted;
+  $('vol-badge').innerHTML = muted ? icon('mute') : `${icon('speaker')} ${vol}`;
+  if (!sliderBusy.vol) { $('vol').value = vol; $('vol-label').textContent = vol; }
+  setIcon($('btn-mute'), muted ? 'mute' : 'speaker');
   setIcon($('btn-play'), st.state === 1 ? 'pause' : 'play');
   $('btn-prev').disabled = !(st.playFlags & PFLAG.HasPrev);
-  $('btn-next').disabled = !(st.playFlags & PFLAG.HasNext);
+  $('btn-next').disabled = !(st.playFlags & PFLAG.HasNext) && !(st.queue && st.queue.items.length);
   setOn('chip-shuffle', st.flags & FLAG.Shuffle);
   setOn('chip-repeat', st.flags & FLAG.Repeat);
   $('progress').classList.toggle('live', st.state !== 0 && st.dur === 0);
@@ -235,8 +257,8 @@ function render() {
   $('auto-bright').textContent = st.autoBrightness ? `On · ${st.lux ?? '?'} lx` : 'Off';
   if (!sliderBusy['auto-min']) $('auto-min').value = st.autoMinimum;
   $('auto-min-label').textContent = `${st.autoMinimum} %`;
-  setOn('saver-spec', st.saverSpectrum);
-  $('saver-spec').textContent = st.saverSpectrum ? 'On' : 'Off';
+  setOn('saver-spec-btn', st.saverSpectrum);
+  $('saver-spec-btn').textContent = st.saverSpectrum ? 'On' : 'Off';
   if (document.activeElement !== $('saver-sec')) $('saver-sec').value = String(st.saverSeconds);
 
   renderSelect($('output'), [{ v: '', l: 'Default' }, ...st.outputs.map(o => ({ v: o.dev, l: o.label }))], st.output);
@@ -248,6 +270,7 @@ function render() {
     `Sound: ${st.live ? 'playing' : 'idle'}${st.audioError ? ' · ' + esc(st.audioError) : ''} · underruns ${st.underruns}` +
     (st.lux != null ? `<br>Light: ${st.lux} lx` : '');
   if (saverOn) renderSaverMode();
+  document.dispatchEvent(new Event('state'));
 }
 
 function renderProgress() {
@@ -313,13 +336,26 @@ function setSaver(on) {
   if (on) { renderSaverMode(); drawCover(); }
 }
 
+/**
+ * Screensaver: "wall" the wall picture, "clock" a big clock with the weather, "auto" the wall picture, the
+ * cover and title for music and radio, and the clock with the weather when no picture comes.
+ */
 function renderSaverMode() {
+  const mode = st ? st.saverMode || 'auto' : 'auto';
   const audioOnly = st && (st.flags & FLAG.AudioOnly);
-  const showPic = !audioOnly && picture && Date.now() - picture.at < 5000;
+  const fresh = picture && Date.now() - picture.at < 5000;
+  const showPic = mode !== 'clock' && !(mode === 'auto' && audioOnly) && fresh;
+  const showCover = mode === 'auto' && audioOnly && coverCanvas;
+  const clockMode = !showPic && !showCover;
   $('saver').classList.toggle('picture', !!showPic);
+  $('saver').classList.toggle('clock-mode', !!clockMode);
   $('saver-pic').style.display = showPic ? 'block' : 'none';
-  $('saver-cover-box').style.display = audioOnly && coverCanvas ? 'block' : 'none';
-  $('saver-title').textContent = audioOnly ? (st.title || '') : '';
+  $('saver-cover-box').style.display = showCover ? 'block' : 'none';
+  // The clock shows the date under it, or what plays.
+  $('saver-title').textContent = showCover ? (st.title || '')
+    : clockMode ? (st && st.state ? st.title || '' : new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))
+    : '';
+  $('saver-weather').innerHTML = clockMode && typeof weatherHtml === 'function' ? weatherHtml(st && st.weather) : '';
   if (showPic) drawSaverPicture();
 }
 
@@ -363,11 +399,14 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === `page-${t.dataset.page}`));
   marquee($(`page-${t.dataset.page}`));
+  document.dispatchEvent(new CustomEvent('page', { detail: t.dataset.page }));
 }));
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+  // Next with songs in the music queue plays the queue's next song.
+  if (b.dataset.key === '4' && st && st.queue && st.queue.items.length) { send({ t: 'queue', op: 'skip' }); return; }
   if (b.dataset.key) { key(+b.dataset.key); return; }
   if (b.dataset.list) {
     key(KEY.Select, (+b.dataset.list << 12) | +b.dataset.index, +b.dataset.gen);
@@ -378,16 +417,18 @@ document.addEventListener('click', e => {
     key(KEY.Sync, ms + 2000);
     return;
   }
-  if (b.dataset.alarm && st) {
-    const now = st.alarmMinute >= 0 ? st.alarmMinute : 7 * 60;
-    key(KEY.AlarmTime, (now + +b.dataset.alarm + 1440) % 1440);
-  }
 });
 
-$('btn-mute').addEventListener('click', () => send({ t: 'mute' }));
+$('btn-mute').addEventListener('click', () => {
+  if (window.remoteVolume) {
+    window.remoteVolume.muted = !window.remoteVolume.muted;
+    vp('/api/audio/mute/toggle', { method: 'POST' }).catch(err => toast(err.message, true));
+    render();
+  } else send({ t: 'mute' });
+});
 // A tap on the cover starts the screensaver, as on the 3.5" panel.
 document.querySelector('.cover-box').addEventListener('click', () => setSaver(true));
-$('saver-spec').addEventListener('click', () => st && send({ t: 'set', saverSpectrum: !st.saverSpectrum }));
+$('saver-spec-btn').addEventListener('click', () => st && send({ t: 'set', saverSpectrum: !st.saverSpectrum }));
 $('saver-sec').addEventListener('change', e => send({ t: 'set', saverSeconds: +e.target.value }));
 $('output').addEventListener('change', e => send({ t: 'output', dev: e.target.value }));
 document.querySelectorAll('.keysel').forEach(sel => sel.addEventListener('change', () => {
@@ -418,7 +459,13 @@ function slider(id, onMove, onDone) {
   });
   el.addEventListener('pointerup', () => setTimeout(() => { sliderBusy[id] = false; }, 300));
 }
-slider('vol', v => { $('vol-label').textContent = v; send({ t: 'vol', v }); });
+slider('vol', v => {
+  $('vol-label').textContent = v;
+  if (window.remoteVolume) {
+    window.remoteVolume.vol = v;
+    vp(`/api/audio/volume?volume=${v}`, { method: 'POST' }).catch(err => toast(err.message, true));
+  } else send({ t: 'vol', v });
+});
 slider('screen', v => { $('screen-label').textContent = `${v} %`; send({ t: 'screen', v }); });
 slider('auto-min', v => { $('auto-min-label').textContent = `${v} %`; send({ t: 'set', autoMinimum: v }); });
 $('auto-bright').addEventListener('click', () => st && send({ t: 'set', autoBrightness: !st.autoBrightness }));
@@ -431,8 +478,11 @@ setInterval(() => {
   $('saver-clock').textContent = clockText(false);
   renderProgress();
   const after = st ? st.saverSeconds : 30;
-  // Not while the Wi-Fi window is open (someone is typing a password).
-  if (!saverOn && after > 0 && Date.now() - lastTouch > after * 1000 && !$('wifi').classList.contains('on')) setSaver(true);
+  // Not while a window is open (someone is typing, setting the alarm, watching a camera).
+  // Nor on the camera page: it is for watching.
+  if (!saverOn && after > 0 && Date.now() - lastTouch > after * 1000 &&
+      !document.querySelector('.wifi.on, .overlay.on, #page-cams.active'))
+    setSaver(true);
   if (saverOn) renderSaverMode();
 }, 500);
 

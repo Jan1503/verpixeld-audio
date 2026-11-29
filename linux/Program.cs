@@ -24,7 +24,11 @@ var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("board"
 var settingsPath = PanelSettings.DefaultPath;
 var settings = PanelSettings.Load(settingsPath);
 using var board = new Board(settings, settingsPath, log, udpPort, picPort);
-var hub = new UiHub(board, log);
+var hostApi = new HostApi(board, log);
+board.VolumeOverride = hostApi.StepVolume;
+var queue = new MusicQueue(board, hostApi, log);
+var weather = new WeatherService(board, log);
+var hub = new UiHub(board, log, hostApi, queue, weather);
 board.Start();
 
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
@@ -34,6 +38,10 @@ app.UseStaticFiles(new StaticFileOptions
     // The kiosk page should pick up a new version after a deploy without clearing a cache.
     OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache"
 });
+
+// verpixeld's API for the page (radio search, music, library, layouts, alarms), see HostApi.
+app.Map("/vp/{**path}", (HttpContext ctx, string? path) => hostApi.Forward(ctx, path ?? ""));
+app.Map("/cam/{**path}", (HttpContext ctx, string? path) => hostApi.ForwardCameras(ctx, path ?? ""));
 
 app.MapGet("/status", () => Results.Text(Status.Json(board).ToJsonString(), "application/json"));
 

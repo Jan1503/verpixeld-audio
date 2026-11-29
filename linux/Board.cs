@@ -48,6 +48,18 @@ public sealed class Board : IDisposable
     /// <summary>Raised when something the UI shows changed outside <see cref="Host" /> (volume, screen, output).</summary>
     public event Action? LocalChanged;
 
+    /// <summary>
+    ///     Asked first for the volume keys (step in percent, 0 = mute): true when verpixeld took it, so the
+    ///     volume that is heard changes, also when another panel plays the sound.
+    /// </summary>
+    public Func<int, bool>? VolumeOverride { get; set; }
+
+    /// <summary>Asked first when "next" is pressed on the device: true when the music queue took it.</summary>
+    public Func<bool>? NextOverride { get; set; }
+
+    /// <summary>A panel button went to verpixeld (the music queue listens for Stop).</summary>
+    public event Action<PanelKey>? KeySent;
+
     /// <summary>A device key asked for the screensaver (wake or sleep), for the UI.</summary>
     public event Action? SaverRequested;
 
@@ -171,6 +183,7 @@ public sealed class Board : IDisposable
             }
         });
         _log.LogInformation("key {Key} {Arg}", key, arg);
+        KeySent?.Invoke(key);
         return true;
     }
 
@@ -275,13 +288,22 @@ public sealed class Board : IDisposable
         var action = index < Settings.Keys.Length ? Settings.Keys[index] : "none";
         switch (action)
         {
-            case "voldown": SetVolume(Audio.Volume - 5); break;
-            case "volup": SetVolume(Audio.Volume + 5); break;
-            case "mute": ToggleMute(); break;
+            case "voldown":
+                if (VolumeOverride?.Invoke(-5) != true) SetVolume(Audio.Volume - 5);
+                break;
+            case "volup":
+                if (VolumeOverride?.Invoke(5) != true) SetVolume(Audio.Volume + 5);
+                break;
+            case "mute":
+                if (VolumeOverride?.Invoke(0) != true) ToggleMute();
+                break;
             case "playpause": SendKey(PanelKey.PlayPause); break;
             case "stop": SendKey(PanelKey.Stop); break;
             case "prev": SendKey(PanelKey.Previous); break;
-            case "next": SendKey(PanelKey.Next); break;
+            case "next":
+                // The music queue plays its next song when it has one; otherwise verpixeld's next.
+                if (NextOverride?.Invoke() != true) SendKey(PanelKey.Next);
+                break;
             case "wallpower": SendKey(PanelKey.WallPower); break;
             case "saver": SaverRequested?.Invoke(); break;
         }

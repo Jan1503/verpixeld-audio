@@ -37,6 +37,7 @@ public static class Status
             ["mute"] = a.Muted ? 1 : 0,
             ["live"] = a.Live ? 1 : 0,
             ["fill"] = a.QueuedFrames,
+            ["lat"] = a.TargetMs,
             ["underrun"] = a.Underruns,
             ["overrun"] = a.Overruns,
             ["packets"] = a.Packets,

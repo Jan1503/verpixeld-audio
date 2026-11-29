@@ -39,8 +39,11 @@ public sealed class HostData
 
     public DateTime SettingsAt { get; private set; } = DateTime.MinValue;
 
-    // VTIT, VCLK, VFIT
+    // VTIT, VCLK, VFIT, VAPI
     public string Title { get; private set; } = "";
+
+    /// <summary>The address of verpixeld's web UI ('VAPI'), for its API; null until verpixeld sends it.</summary>
+    public string? HostUrl { get; private set; }
     public (int H, int M, int S)? Clock { get; private set; }
     public DateTime ClockAt { get; private set; }
     public bool Fill { get; private set; }
@@ -196,6 +199,20 @@ public sealed class HostData
                     Bump();
                 }
                 return true;
+
+            case PixToneProtocol.MagicApi:
+                {
+                    var url = Encoding.UTF8.GetString(d[4..]).Trim();
+                    if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https"))
+                        return true;
+                    lock (_gate)
+                    {
+                        if (url == HostUrl) return true;
+                        HostUrl = url;
+                        Bump();
+                    }
+                    return true;
+                }
 
             case PixToneProtocol.MagicVolume when d.Length >= 6:
                 VolumeRequested?.Invoke(Math.Clamp((int)d[4], 0, 100), d[5] != 0);

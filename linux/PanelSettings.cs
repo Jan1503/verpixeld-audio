@@ -35,6 +35,20 @@ public sealed class PanelSettings
     public static readonly string[] KeyActions =
         ["none", "voldown", "volup", "mute", "playpause", "stop", "prev", "next", "saver", "wallpower"];
 
+    /// <summary>verpixeld's web address by hand (e.g. "https://192.168.10.64:5006"); empty: what verpixeld sends.</summary>
+    public string VerpixeldUrl { get; set; } = "";
+
+    /// <summary>go2rtc for the camera page (e.g. "http://192.168.10.64:1984"); empty: verpixeld's host, port 1984.</summary>
+    public string CamerasUrl { get; set; } = "";
+
+    /// <summary>Weather for the screensaver: place name and coordinates (empty name: no weather).</summary>
+    public string WeatherPlace { get; set; } = "";
+    public double WeatherLat { get; set; }
+    public double WeatherLon { get; set; }
+
+    /// <summary>Screensaver: "auto" (wall picture, cover for music), "clock" (clock and weather), "wall".</summary>
+    public string SaverMode { get; set; } = "auto";
+
     /// <summary>A label shown in verpixeld's board list; empty: the host name.</summary>
     public string Name { get; set; } = "";
 
@@ -78,6 +92,10 @@ public sealed class PanelSettings
         AutoMinimum = Math.Clamp(AutoMinimum, 5, 100);
         Output ??= "";
         Name ??= "";
+        VerpixeldUrl = (VerpixeldUrl ?? "").Trim().TrimEnd('/');
+        CamerasUrl = (CamerasUrl ?? "").Trim().TrimEnd('/');
+        WeatherPlace ??= "";
+        if (SaverMode is not ("auto" or "clock" or "wall")) SaverMode = "auto";
         var keys = (Keys ?? []).Take(4).Select(k => KeyActions.Contains(k) ? k : "none").ToList();
         while (keys.Count < 4) keys.Add("none");
         Keys = keys.ToArray();
