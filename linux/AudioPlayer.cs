@@ -1,0 +1,384 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using PixTone;
+
+namespace VerpixeldAudio;
+
+/// <summary>
+///     Plays the PixTone stream through ALSA. Packets go into a small queue; a thread writes them to the
+///     device, which paces it. Host and device clocks drift apart, so the total delay (queue plus ALSA
+///     buffer) is held near <see cref="TargetMs" /> by dropping or repeating a single frame now and then.
+///     After a short gap it keeps writing silence for a while, so the I2S amplifier does not pop on every
+///     pause. Without libasound (Windows, tests) it runs silently on a timer.
+/// </summary>
+public sealed class AudioPlayer : IDisposable
+{
+    public const int TargetMs = 65;
+    private const int Rate = 48000;
+    private const int Frames = PixToneProtocol.FramesPerPacket;
+    private const int SilenceKeepMs = 8000;
+
+    private readonly object _gate = new();
+    private readonly Queue<byte[]> _queue = new();
+    private readonly Thread _thread;
+    private volatile bool _stop;
+    private string _device;
+    private volatile bool _reopen;
+
+    public int Volume { get; private set; } = 70;
+    public bool Muted { get; private set; }
+
+    public long Underruns { get; private set; }
+    public long Overruns { get; private set; }
+    public long Packets { get; private set; }
+
+    /// <summary>Sample index jumps and restarts (discontinuity flag), for /status.</summary>
+    public long Jumps { get; private set; }
+
+    /// <summary>Longest gap between two packets in the last few seconds, in ms, for /status.</summary>
+    public int MaxGapMs { get; private set; }
+    private DateTime _gapWindow = DateTime.UtcNow;
+    private int _gapMax;
+    public DateTime LastPacket { get; private set; } = DateTime.MinValue;
+    public bool Live => DateTime.UtcNow - LastPacket < TimeSpan.FromMilliseconds(250);
+    public string? Error { get; private set; }
+    public string Device => _device;
+
+    /// <summary>Every block that is played, as mono floats, for the spectrum.</summary>
+    public Action<float[]>? Tap { get; set; }
+
+    private uint _nextIndex;
+    private bool _haveIndex;
+
+    public AudioPlayer(string device)
+    {
+        _device = device;
+        _thread = new Thread(Run) { IsBackground = true, Name = "alsa", Priority = ThreadPriority.AboveNormal };
+        _thread.Start();
+    }
+
+    public void SetVolume(int volume, bool muted)
+    {
+        Volume = Math.Clamp(volume, 0, 100);
+        Muted = muted;
+    }
+
+    public void SetDevice(string device)
+    {
+        _device = device ?? "";
+        _reopen = true;
+    }
+
+    /// <summary>One PTON datagram (header and PCM).</summary>
+    public void Submit(ReadOnlySpan<byte> datagram)
+    {
+        if (datagram.Length < PixToneProtocol.HeaderBytes + 4) return;
+        var index = BinaryPrimitives.ReadUInt32LittleEndian(datagram[8..]);
+        var flags = BinaryPrimitives.ReadUInt16LittleEndian(datagram[12..]);
+        var pcm = datagram[PixToneProtocol.HeaderBytes..];
+        pcm = pcm[..(pcm.Length & ~3)];
+        lock (_gate)
+        {
+            // A discontinuity (new stream, seek) or a jump in the sample index: start fresh.
+            if ((flags & PixToneProtocol.FlagDiscontinuity) != 0 || !_haveIndex || index != _nextIndex)
+            {
+                Jumps++;
+                if ((flags & PixToneProtocol.FlagDiscontinuity) != 0 || index < _nextIndex ||
+                    index - _nextIndex > Rate / 2)
+                    _queue.Clear();
+            }
+            _nextIndex = index + (uint)(pcm.Length / 4);
+            _haveIndex = true;
+            // More than half a second queued: the device is not draining. Keep the newest.
+            while (_queue.Count > Rate / 2 / Frames)
+            {
+                _queue.Dequeue();
+                Overruns++;
+            }
+            _queue.Enqueue(pcm.ToArray());
+            Packets++;
+            var now = DateTime.UtcNow;
+            var gap = (int)(now - LastPacket).TotalMilliseconds;
+            if (gap < 5000) _gapMax = Math.Max(_gapMax, gap);
+            if ((now - _gapWindow).TotalSeconds >= 5)
+            {
+                MaxGapMs = _gapMax;
+                _gapMax = 0;
+                _gapWindow = now;
+            }
+            LastPacket = now;
+            Monitor.Pulse(_gate);
+        }
+    }
+
+    public int QueuedFrames
+    {
+        get
+        {
+            lock (_gate) return _queue.Sum(b => b.Length / 4);
+        }
+    }
+
+    /// <summary>Frames queued before playing starts (and again after an underrun): the cushion for network jitter.</summary>
+    private const int PrefillFrames = Rate * 30 / 1000;
+
+    /// <summary>Below this much in the device, an empty queue is a real underrun; above it the writer waits.</summary>
+    private const int DeviceLowFrames = Rate * 8 / 1000;
+
+    /// <summary>
+    ///     The writer. Packets arrive every 7.5 ms with jitter; the device drains at its own clock. An empty
+    ///     queue is normal for a moment (the next packet is on its way): the writer waits while the device
+    ///     still has sound. Only when the device runs low does it count an underrun and build up the cushion
+    ///     again. Between streams it writes silence for a few seconds, then closes the device.
+    /// </summary>
+    private void Run()
+    {
+        IntPtr pcm = IntPtr.Zero;
+        var silence = new byte[Frames * 4];
+        var work = new byte[(Frames + 1) * 4];
+        var mono = new float[Frames];
+        var noAlsa = false;
+        var playing = false;
+        while (!_stop)
+        {
+            try
+            {
+                if (_reopen && pcm != IntPtr.Zero)
+                {
+                    Alsa.snd_pcm_close(pcm);
+                    pcm = IntPtr.Zero;
+                    playing = false;
+                }
+                _reopen = false;
+
+                byte[]? block = null;
+                var queued = 0;
+                lock (_gate)
+                {
+                    queued = QueuedFramesLocked();
+                    if (!playing && queued >= PrefillFrames) playing = true;
+                    if (playing && _queue.Count > 0) block = _queue.Dequeue();
+                    else if (pcm == IntPtr.Zero) Monitor.Wait(_gate, 100);
+                }
+
+                if (block == null)
+                {
+                    if (pcm == IntPtr.Zero) continue;
+                    var delay = Delay(pcm);
+                    if (playing)
+                    {
+                        // The next packet is late. Wait while the device still plays; only a device about to
+                        // run dry is an underrun, and then the cushion is built up again first.
+                        if (delay > DeviceLowFrames)
+                        {
+                            lock (_gate)
+                                if (_queue.Count == 0) Monitor.Wait(_gate, 2);
+                            continue;
+                        }
+                        if (Live) Underruns++;
+                        playing = false;
+                    }
+                    // Not playing (a gap, or filling the cushion): silence keeps the clock running for a
+                    // while, so the amplifier does not pop, then the device closes. Keep the device short of
+                    // silence so new sound does not wait behind it.
+                    if ((DateTime.UtcNow - LastPacket).TotalMilliseconds > SilenceKeepMs)
+                    {
+                        Alsa.snd_pcm_close(pcm);
+                        pcm = IntPtr.Zero;
+                        continue;
+                    }
+                    if (delay < DeviceLowFrames * 2) Write(pcm, silence, Frames);
+                    else
+                        lock (_gate)
+                            if (_queue.Count == 0) Monitor.Wait(_gate, 2);
+                    continue;
+                }
+
+                if (pcm == IntPtr.Zero && !noAlsa)
+                {
+                    pcm = Open(out var err);
+                    if (pcm == IntPtr.Zero)
+                    {
+                        Error = err;
+                        noAlsa = err.StartsWith("libasound", StringComparison.Ordinal);
+                    }
+                    else Error = null;
+                }
+
+                var frames = block.Length / 4;
+                Buffer.BlockCopy(block, 0, work, 0, block.Length);
+                frames = Correct(pcm, work, frames);
+                ApplyGain(work, frames, mono);
+                Tap?.Invoke(mono.AsSpan(0, Math.Min(frames, mono.Length)).ToArray());
+
+                if (pcm == IntPtr.Zero)
+                {
+                    // No device: keep time so the queue does not grow, and stay quiet.
+                    Thread.Sleep(TimeSpan.FromMilliseconds(frames * 1000.0 / Rate));
+                    continue;
+                }
+                Write(pcm, work, frames);
+            }
+            catch (Exception ex)
+            {
+                Error = ex.Message;
+                playing = false;
+                if (pcm != IntPtr.Zero)
+                {
+                    try { Alsa.snd_pcm_close(pcm); } catch { /* gone */ }
+                    pcm = IntPtr.Zero;
+                }
+                Thread.Sleep(500);
+            }
+        }
+        if (pcm != IntPtr.Zero) Alsa.snd_pcm_close(pcm);
+    }
+
+    private int QueuedFramesLocked()
+    {
+        var n = 0;
+        foreach (var b in _queue) n += b.Length / 4;
+        return n;
+    }
+
+    private static long Delay(IntPtr pcm) =>
+        pcm != IntPtr.Zero && Alsa.snd_pcm_delay(pcm, out var d) == 0 ? Math.Max(0, d) : 0;
+
+    /// <summary>
+    ///     Holds queue plus device delay near the target: one frame dropped or repeated per block, with 15 ms
+    ///     of room either way, so it only corrects the slow drift of two clocks and never the normal jitter.
+    /// </summary>
+    private int Correct(IntPtr pcm, byte[] work, int frames)
+    {
+        var total = Delay(pcm) + QueuedFrames;
+        var target = TargetMs * Rate / 1000;
+        if (total > target + Rate * 15 / 1000 && frames > 2)
+            return frames - 1; // drop the last frame
+        if (total < target - Rate * 15 / 1000 && frames < Frames + 1)
+        {
+            // repeat the last frame
+            Buffer.BlockCopy(work, (frames - 1) * 4, work, frames * 4, 4);
+            return frames + 1;
+        }
+        return frames;
+    }
+
+    /// <summary>Volume on a squared curve, like a fader; mute is silence. Fills the mono copy.</summary>
+    private void ApplyGain(byte[] work, int frames, float[] mono)
+    {
+        var v = Muted ? 0f : Volume / 100f;
+        var gain = v * v;
+        for (var i = 0; i < frames; i++)
+        {
+            var l = BinaryPrimitives.ReadInt16LittleEndian(work.AsSpan(i * 4));
+            var r = BinaryPrimitives.ReadInt16LittleEndian(work.AsSpan(i * 4 + 2));
+            if (i < mono.Length) mono[i] = (l + r) / 65536f;
+            BinaryPrimitives.WriteInt16LittleEndian(work.AsSpan(i * 4), (short)(l * gain));
+            BinaryPrimitives.WriteInt16LittleEndian(work.AsSpan(i * 4 + 2), (short)(r * gain));
+        }
+    }
+
+    private IntPtr Open(out string error)
+    {
+        error = "";
+        var name = string.IsNullOrWhiteSpace(_device) ? "default" : _device;
+        try
+        {
+            var rc = Alsa.snd_pcm_open(out var pcm, name, 0, 0);
+            if (rc < 0)
+            {
+                error = $"open {name}: {Alsa.Error(rc)}";
+                return IntPtr.Zero;
+            }
+            // S16_LE, interleaved, 2 channels, 48 kHz, resampling allowed, about 40 ms in the device.
+            rc = Alsa.snd_pcm_set_params(pcm, 2, 3, 2, Rate, 1, 40000);
+            if (rc < 0)
+            {
+                Alsa.snd_pcm_close(pcm);
+                error = $"set params {name}: {Alsa.Error(rc)}";
+                return IntPtr.Zero;
+            }
+            return pcm;
+        }
+        catch (DllNotFoundException)
+        {
+            error = "libasound not available: no sound output";
+            return IntPtr.Zero;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            error = "libasound not usable: no sound output";
+            return IntPtr.Zero;
+        }
+    }
+
+    private void Write(IntPtr pcm, byte[] data, int frames)
+    {
+        var done = 0;
+        while (done < frames && !_stop)
+        {
+            long n;
+            unsafe
+            {
+                fixed (byte* p = &data[done * 4])
+                    n = Alsa.snd_pcm_writei(pcm, p, (ulong)(frames - done));
+            }
+            if (n < 0)
+            {
+                if (n == -32) Underruns++; // EPIPE: the device ran dry
+                if (Alsa.snd_pcm_recover(pcm, (int)n, 1) < 0)
+                    throw new IOException("ALSA write: " + Alsa.Error((int)n));
+                continue;
+            }
+            done += (int)n;
+        }
+    }
+
+    public void Dispose()
+    {
+        _stop = true;
+        lock (_gate) Monitor.PulseAll(_gate);
+        _thread.Join(1000);
+    }
+
+    /// <summary>The sound cards ALSA knows, as (device, label): from /proc/asound/cards.</summary>
+    public static IReadOnlyList<(string Device, string Label)> Cards()
+    {
+        var list = new List<(string, string)>();
+        try
+        {
+            if (!File.Exists("/proc/asound/cards")) return list;
+            foreach (var line in File.ReadAllLines("/proc/asound/cards"))
+            {
+                // " 0 [MAX98357A      ]: simple-card - MAX98357A"
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"^\s*(\d+)\s+\[(\w+)\s*\]:\s*(.*?)\s+-\s+(.*)$");
+                if (!m.Success) continue;
+                var id = m.Groups[2].Value;
+                if (id.StartsWith("vc4hdmi", StringComparison.OrdinalIgnoreCase)) continue; // no screen with sound here
+                list.Add(($"plughw:CARD={id},DEV=0", m.Groups[4].Value.Trim()));
+            }
+        }
+        catch { /* none */ }
+        return list;
+    }
+
+    private static unsafe class Alsa
+    {
+        private const string Lib = "libasound.so.2";
+
+        [DllImport(Lib)] public static extern int snd_pcm_open(out IntPtr pcm, string name, int stream, int mode);
+        [DllImport(Lib)] public static extern int snd_pcm_set_params(IntPtr pcm, int format, int access, uint channels,
+            uint rate, int softResample, uint latencyUs);
+        [DllImport(Lib)] public static extern long snd_pcm_writei(IntPtr pcm, byte* buffer, ulong frames);
+        [DllImport(Lib)] public static extern int snd_pcm_recover(IntPtr pcm, int err, int silent);
+        [DllImport(Lib)] public static extern int snd_pcm_delay(IntPtr pcm, out long delay);
+        [DllImport(Lib)] public static extern int snd_pcm_close(IntPtr pcm);
+        [DllImport(Lib)] private static extern IntPtr snd_strerror(int err);
+
+        public static string Error(int err)
+        {
+            try { return Marshal.PtrToStringAnsi(snd_strerror(err)) ?? err.ToString(); }
+            catch { return err.ToString(); }
+        }
+    }
+}

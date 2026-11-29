@@ -1,0 +1,82 @@
+// reTerminal (revision with the MCP23008 at 0x20): only the four keys.
+// Lines 4-7 of the expander are left alone: driving them as LEDs/buzzer
+// (Seeed overlay with addr=0x20) kept the display from starting.
+// Keys F1, F2, F3, O are expander lines 0, 2, 1, 3, active low; the expander
+// signals a change on GPIO6, as in Seeed's overlay.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			rtkeys_int: rtkeys_int {
+				brcm,pins = <6>;
+				brcm,function = <0>; /* input */
+				brcm,pull = <2>;     /* pull-up */
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			rtkeys: gpio@20 {
+				compatible = "microchip,mcp23008";
+				reg = <0x20>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				interrupt-parent = <&gpio>;
+				interrupts = <6 2>; /* GPIO6, falling edge */
+				interrupt-controller;
+				#interrupt-cells = <2>;
+				microchip,irq-mirror;
+				pinctrl-names = "default";
+				pinctrl-0 = <&rtkeys_int>;
+				status = "okay";
+
+				rtkey_pins: pinmux {
+					pins = "gpio0", "gpio1", "gpio2", "gpio3";
+					bias-pull-up;
+				};
+			};
+		};
+	};
+
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			reterminal_keys {
+				compatible = "gpio-keys";
+				pinctrl-names = "default";
+				pinctrl-0 = <&rtkey_pins>;
+
+				key_f1 {
+					label = "F1";
+					linux,code = <183>; /* KEY_F13 */
+					gpios = <&rtkeys 0 1>;
+				};
+				key_f2 {
+					label = "F2";
+					linux,code = <184>; /* KEY_F14 */
+					gpios = <&rtkeys 2 1>;
+				};
+				key_f3 {
+					label = "F3";
+					linux,code = <185>; /* KEY_F15 */
+					gpios = <&rtkeys 1 1>;
+				};
+				key_o {
+					label = "O";
+					linux,code = <186>; /* KEY_F16 */
+					gpios = <&rtkeys 3 1>;
+				};
+			};
+		};
+	};
+};

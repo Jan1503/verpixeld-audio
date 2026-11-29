@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>verpixeld audio</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <span id="clock" class="clock">--:--</span>
+    <span id="top-title" class="top-title"></span>
+    <span class="top-right">
+      <span id="vol-badge" class="badge"></span>
+      <span id="online" class="dot" title="verpixeld"></span>
+    </span>
+  </header>
+
+  <main>
+    <!-- PLAY -->
+    <section id="page-play" class="page active">
+      <div class="play">
+        <div class="cover-box"><canvas id="cover" width="80" height="80"></canvas><div id="cover-none" class="cover-none" data-icon="note"></div></div>
+        <div class="play-right">
+          <div id="title" class="title">Nothing playing</div>
+          <div class="progress-row">
+            <span id="pos" class="time">0:00</span>
+            <div id="progress" class="progress"><div id="progress-fill" class="progress-fill"></div></div>
+            <span id="dur" class="time">0:00</span>
+          </div>
+          <div class="transport">
+            <button class="tbtn" data-key="3" id="btn-prev" data-icon="prev"></button>
+            <button class="tbtn big" data-key="1" id="btn-play" data-icon="play"></button>
+            <button class="tbtn" data-key="2" id="btn-stop" data-icon="stop"></button>
+            <button class="tbtn" data-key="4" id="btn-next" data-icon="next"></button>
+          </div>
+          <div class="vol-row">
+            <button class="sbtn" id="btn-mute" data-icon="speaker"></button>
+            <input type="range" id="vol" min="0" max="100" value="70">
+            <span id="vol-label" class="vol-label">70</span>
+          </div>
+          <div class="chips">
+            <button class="chip" data-key="6" id="chip-shuffle">Shuffle</button>
+            <button class="chip" data-key="7" id="chip-repeat">Repeat</button>
+            <button class="chip" data-key="16" id="chip-save"><span data-icon="heart"></span> Remember</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAVS / RADIO -->
+    <section id="page-favs" class="page"><div class="grid" id="list-1"></div></section>
+    <section id="page-radio" class="page"><div class="grid" id="list-2"></div></section>
+
+    <!-- WALL -->
+    <section id="page-wall" class="page">
+      <div class="wall">
+        <div class="wall-controls">
+          <button class="toggle" id="wall-power" data-key="11">Wall</button>
+          <button class="toggle" id="wall-vis" data-key="13">Visualizer</button>
+          <label class="slider-label">Brightness <span id="wall-bright-label">--</span></label>
+          <input type="range" id="wall-bright" min="0" max="100" value="50">
+        </div>
+        <div class="grid grid-2" id="list-3"></div>
+      </div>
+    </section>
+
+    <!-- MORE -->
+    <section id="page-more" class="page">
+      <div class="more">
+        <div class="card">
+          <h3>Playback</h3>
+          <div class="row"><span>Sleep timer</span><button class="toggle" id="sleep" data-key="8">Off</button></div>
+          <div class="row"><span>A/V sync</span>
+            <span class="stepper"><button class="sbtn" data-sync="-20">−</button><span id="sync">0 ms</span><button class="sbtn" data-sync="20">+</button></span></div>
+          <div class="row"><span>Alarm</span><button class="toggle" id="alarm" data-key="14">Off</button></div>
+          <div class="row"><span>Alarm time</span>
+            <span class="stepper"><button class="sbtn" data-alarm="-60">−h</button><button class="sbtn" data-alarm="-5">−</button>
+              <span id="alarm-time">--:--</span>
+              <button class="sbtn" data-alarm="5">+</button><button class="sbtn" data-alarm="60">+h</button></span></div>
+        </div>
+        <div class="card">
+          <h3>Screen</h3>
+          <label class="slider-label">Brightness <span id="screen-label">--</span></label>
+          <input type="range" id="screen" min="5" max="100" value="80">
+          <div class="hint" id="screen-hint"></div>
+          <div class="row" id="auto-row"><span>Light sensor</span><button class="toggle" id="auto-bright">Off</button></div>
+          <div id="auto-min-box">
+            <label class="slider-label">In the dark <span id="auto-min-label">--</span></label>
+            <input type="range" id="auto-min" min="5" max="100" value="20">
+          </div>
+          <div class="row"><span>Spectrum in screensaver</span><button class="toggle" id="saver-spec">On</button></div>
+          <div class="row"><span>Screensaver after</span>
+            <select id="saver-sec"><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="0">never</option></select></div>
+        </div>
+        <div class="card">
+          <h3>Sound &amp; keys</h3>
+          <div class="row"><span>Output</span><select id="output"></select></div>
+          <div class="row"><span>F1</span><select class="keysel" data-k="0"></select></div>
+          <div class="row"><span>F2</span><select class="keysel" data-k="1"></select></div>
+          <div class="row"><span>F3</span><select class="keysel" data-k="2"></select></div>
+          <div class="row"><span>O</span><select class="keysel" data-k="3"></select></div>
+          <div class="row"><span>Wi-Fi <span id="wifi-short" class="hint"></span></span><button class="toggle" id="wifi-open">Set up</button></div>
+          <div class="info" id="info"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button class="tab active" data-page="play">PLAY</button>
+    <button class="tab" data-page="favs">FAVS</button>
+    <button class="tab" data-page="radio">RADIO</button>
+    <button class="tab" data-page="wall">WALL</button>
+    <button class="tab" data-page="more">MORE</button>
+  </nav>
+
+  <!-- Screensaver -->
+  <div id="saver" class="saver">
+    <canvas id="saver-pic"></canvas>
+    <div id="saver-cover-box" class="saver-cover-box"><canvas id="saver-cover" width="80" height="80"></canvas></div>
+    <div id="saver-clock" class="saver-clock">--:--</div>
+    <div id="saver-title" class="saver-title"></div>
+    <canvas id="saver-spec" class="saver-spec" width="1280" height="160"></canvas>
+  </div>
+
+  <!-- Wi-Fi -->
+  <div id="wifi" class="wifi">
+    <div class="wifi-head">
+      <span class="wifi-title">Wi-Fi</span>
+      <span id="wifi-state" class="wifi-state"></span>
+      <button class="toggle" id="wifi-radio">On</button>
+      <button class="toggle" id="wifi-scan">Search</button>
+      <button class="toggle" id="wifi-close">Close</button>
+    </div>
+    <div class="wifi-body">
+      <div id="wifi-list" class="wifi-list"></div>
+      <div class="wifi-side">
+        <div id="wifi-ssid" class="wifi-ssid">Pick a network</div>
+        <div class="wifi-pw-row">
+          <div id="wifi-pw" class="wifi-pw"></div>
+          <button class="sbtn" id="wifi-show">Show</button>
+        </div>
+        <div id="kbd" class="kbd"></div>
+        <div class="wifi-actions">
+          <button class="toggle" id="wifi-forget">Forget</button>
+          <button class="toggle on" id="wifi-connect">Connect</button>
+        </div>
+        <div id="wifi-msg" class="hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="offline" class="offline">Waiting for the panel service…</div>
+  <script src="app.js"></script>
+  <script src="wifi.js"></script>
+</body>
+</html>

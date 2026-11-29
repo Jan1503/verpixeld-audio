@@ -3,3 +3,6 @@ _build/
 *.elf
 *.bin
 *.map
+bin/
+obj/
+settings.json

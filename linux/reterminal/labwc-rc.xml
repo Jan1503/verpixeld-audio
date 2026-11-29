@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<!-- ~/.config/labwc/rc.xml on the reTerminal: touch on the DSI panel as real touch events (finger
+     scrolling in the page); with mouseEmulation Chromium only sees clicks. -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+	<touch deviceName="seeed-tp" mapToOutput="DSI-1" mouseEmulation="no"/>
+</openbox_config>

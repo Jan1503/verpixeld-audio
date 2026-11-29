@@ -6,7 +6,9 @@
 
 Speaker and front panel for a [verpixeld](https://github.com/Jan1503/verpixeld) wall. A **W6300-EVB-Pico2** (RP2350) talks PixTone with the host and drives a **WM8960** codec plus a small SPI TFT.
 
-The host protocol lives in [pixtone](https://github.com/Jan1503/pixtone). This repo is the firmware.
+The host protocol lives in [pixtone](https://github.com/Jan1503/pixtone). This repo is the firmware, and
+[`linux/`](linux/README.md) is the same board as a Linux service for bigger panels (reTerminal, any Raspberry
+Pi): sound through ALSA (I2S or USB), the panel UI as a full-screen web page at 1280×720.
 
 Two product sketches share the codec, Ethernet and web UI. The display driver and the on-screen layout differ. From `35-3.0` the 3.5" board is also a remote for verpixeld (transport, favorites, radio, wall, settings). The 2.8" glass is too small for it and keeps the volume-and-mute menu; it ignores those messages.
 
@@ -17,7 +19,17 @@ Two product sketches share the codec, Ethernet and web UI. The display driver an
 
 `ili9488_test` and `tjctm24028_test` are bench sketches for a bare panel. They are not the audio image.
 
-Firmware versions on the boot screen: `28-1.2` and `35-3.5`.
+Firmware versions on the boot screen: `28-1.3` and `35-5.7`.
+
+verpixeld can drive several panels at once (Settings → Audio → Panels): each one is a remote with cover and
+wall picture, the ones marked for sound play it from one schedule, and each has its own picture width and
+"Dim with wall".
+
+| Board | Screen | Sound | Wall picture |
+| --- | --- | --- | --- |
+| 2.8" RP2350 | 320×240 SPI | I2S DAC / WM8960 | 160×120 RGB565 (`VPIC`) |
+| 3.5" RP2350 | 480×320 SPI | I2S DAC / WM8960 | up to 480×160 RGB565 (`VPIC`) |
+| [Linux](linux/README.md) (reTerminal) | 1280×720 DSI, browser | ALSA: I2S or USB | the wall's real size as JPEG (`VJPG`) |
 
 ## What both boards do
 
@@ -130,6 +142,19 @@ Landscape on both: pin header on the **right**, MADCTL `0x28` (`MV|BGR`).
 **2.8" ILI9341.** RGB565 (`COLMOD 0x55`). Display SDO and T_DO may share GP1; that panel releases SDO when CS is high. Touch maps directly: X from `0x90`, Y from `0xD0`.
 
 **3.5" ILI9488.** 4-wire SPI is 18-bit only (`COLMOD 0x66`). An ILI9341 init sequence draws garbage. Display SDO (module pin 9) does **not** tri-state when CS is high. Leave SDO open. Only T_DO goes to GP1. Touch X is mirrored (`ST_W - 1 - raw`) so a finger on the right is the right side of the glass. Y is still `0xD0`.
+
+## Panel brightness (`35-5.6`, `28-1.3`)
+
+The backlight is wired to 3.3 V, so both boards dim in software (every colour scaled through a table).
+The 3.5" has its own PANEL slider on the MORE page. With "Dim with wall" on in verpixeld, `VSET` byte 13
+carries the panel's share of the wall brightness (night mode included) and the panel multiplies its own
+level by it; 0xFF leaves it to the slider. `35-5.7` marks the layout verpixeld starts with as DEFAULT on
+the WALL page (`VLST` byte 10).
+
+## Linux board and reTerminal
+
+See [linux/README.md](linux/README.md) for the service and [docs/reterminal.md](docs/reterminal.md) for
+what the reTerminal needed (image, rotation, touch, keys at expander 0x20, Wi-Fi power saving, kernel hold).
 
 ## Build
 

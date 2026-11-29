@@ -1,0 +1,4 @@
+# ~/.config/kanshi/config on the reTerminal: the 720x1280 DSI panel turned to landscape.
+profile {
+	output DSI-1 enable mode 720x1280@60.000 position 0,0 transform 270
+}
