@@ -46,6 +46,33 @@ static void (*st_yield)() = nullptr;
 static volatile uint16_t g_vuPeak = 0;
 static int g_vuDrawn = -1;
 
+// ---- Panel brightness ------------------------------------------------------------------
+// The backlight is wired to 3.3 V, so the colours are dimmed instead. Only when verpixeld asks for it
+// (VSET byte 13: the wall's brightness 1-100, 0xFF none); this board has no slider of its own.
+static volatile uint8_t g_panelFollow = 0xFF;
+static uint8_t g_dimPct = 100;
+static uint8_t g_dim5[32], g_dim6[64];
+
+static void st_dim_set(uint8_t pct)
+{
+    for (int i = 0; i < 32; i++) g_dim5[i] = (uint8_t)(i * pct / 100);
+    for (int i = 0; i < 64; i++) g_dim6[i] = (uint8_t)(i * pct / 100);
+    g_dimPct = pct;
+}
+
+static uint8_t st_dim_target()
+{
+    uint8_t f = g_panelFollow;
+    if (f == 0 || f > 100) return 100;
+    return f < 5 ? 5 : f;
+}
+
+static inline uint16_t st_dim(uint16_t c)
+{
+    if (g_dimPct >= 100) return c;
+    return (uint16_t)((g_dim5[c >> 11] << 11) | (g_dim6[(c >> 5) & 0x3F] << 5) | g_dim5[c & 0x1F]);
+}
+
 static void st_cmd(uint8_t c)
 {
     digitalWrite(PIN_DC, LOW);
@@ -84,6 +111,7 @@ static void st_fill(int x, int y, int w, int h, uint16_t color)
 
     st_window(x, y, w, h);
     uint8_t line[ST_W * 2];
+    color = st_dim(color);
     uint8_t hi = (uint8_t)(color >> 8), lo = (uint8_t)color;
     for (int i = 0; i < w; i++) {
         line[i * 2] = hi;
@@ -104,6 +132,8 @@ static void st_glyph(int x, int y, char ch, uint16_t color, uint16_t bg, int sca
     const uint8_t *g = FONT5x7[ch - 32];
     int gw = 5 * scale, gh = 7 * scale;
     uint8_t buf[20 * 28 * 2];
+    color = st_dim(color);
+    bg = st_dim(bg);
     uint8_t hi = (uint8_t)(color >> 8), lo = (uint8_t)color;
     uint8_t bhi = (uint8_t)(bg >> 8), blo = (uint8_t)bg;
     int n = 0;
@@ -306,7 +336,7 @@ static void st_vu()
         uint16_t c = ST_BLACK;
         if (x < lit) {
             int seg = x * 16 / w;
-            c = seg >= 13 ? ST_RED : (seg >= 10 ? ST_YELLOW : ST_GREEN);
+            c = st_dim(seg >= 13 ? ST_RED : (seg >= 10 ? ST_YELLOW : ST_GREEN));
         }
         buf[n++] = (uint8_t)(c >> 8);
         buf[n++] = (uint8_t)c;
@@ -575,10 +605,11 @@ static void st_blit_pic()
     for (int sy = y0; sy < y0 + th; sy++) {
         const uint8_t *s = src + sy * 160 * 2;
         for (int sx = 0; sx < 160; sx++) {
-            row[sx * 4] = s[sx * 2];
-            row[sx * 4 + 1] = s[sx * 2 + 1];
-            row[sx * 4 + 2] = s[sx * 2];
-            row[sx * 4 + 3] = s[sx * 2 + 1];
+            uint16_t p = st_dim((uint16_t)((s[sx * 2] << 8) | s[sx * 2 + 1]));
+            row[sx * 4] = (uint8_t)(p >> 8);
+            row[sx * 4 + 1] = (uint8_t)p;
+            row[sx * 4 + 2] = (uint8_t)(p >> 8);
+            row[sx * 4 + 3] = (uint8_t)p;
         }
         for (int rep = 0; rep < 2; rep++) {
             st_window(0, sy * 2 + rep, 320, 1);
@@ -617,6 +648,7 @@ static void st_scroll_draw(int y, int viewW)
     static uint8_t buf[320 * 8 * 2];
     if (viewW > ST_W) viewW = ST_W;
     memset(buf, 0, (size_t)viewW * 16);
+    const uint16_t fc = st_dim(0xFFFF);
     int cols = st_scroll_cols(g_scroll);
     int total = cols * 6;
     int gap = 24;
@@ -637,8 +669,8 @@ static void st_scroll_draw(int y, int viewW)
                 for (int row = 0; row < 7; row++) {
                     if (bits & (1u << row)) {
                         int o = (row * viewW + x) * 2;
-                        buf[o] = 0xFF;
-                        buf[o + 1] = 0xFF;
+                        buf[o] = (uint8_t)(fc >> 8);
+                        buf[o + 1] = (uint8_t)fc;
                     }
                 }
             }
@@ -814,8 +846,9 @@ static void st_cover_service()
             const uint8_t *s = g_coverSrc + (y * 2) * 80 * 2;
             int n = 0;
             for (int x = 0; x < ST_COVER; x++) {
-                row[n++] = s[x * 4];
-                row[n++] = s[x * 4 + 1];
+                uint16_t p = st_dim((uint16_t)((s[x * 4] << 8) | s[x * 4 + 1]));
+                row[n++] = (uint8_t)(p >> 8);
+                row[n++] = (uint8_t)p;
             }
             SPI.transfer(row, nullptr, sizeof(row));
         }
@@ -866,4 +899,18 @@ static void st_menu_clock(bool force)
     else snprintf(t, sizeof(t), "%02d:%02d", hh, mm);
     st_fill(8, 48, 84, 16, ST_BLACK);
     st_text(8, 50, t, ST_WHITE, ST_BLACK, 2);
+}
+
+// From loop(): a new brightness repaints the screen in it (menu through hud_stats, or the saver).
+static void st_dim_service()
+{
+    uint8_t want = st_dim_target();
+    if (want == g_dimPct) return;
+    st_dim_set(want);
+    if (g_saver) {
+        g_saverClear = true;
+        if (g_picDrawn) g_picDrawn = 0;   // g_picGen stays: the picture is drawn again
+    } else {
+        g_wakeMenu = true;
+    }
 }

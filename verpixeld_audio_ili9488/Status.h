@@ -65,11 +65,41 @@ static void st_d8(uint8_t v)
     digitalWrite(PIN_CS, HIGH);
 }
 
+// ---- Panel brightness ------------------------------------------------------------------
+// The backlight is wired to 3.3 V, so the panel dims its colours instead: every colour goes through
+// st_pix. g_panelBright is the slider on the MORE page (saved); verpixeld may send a wall share
+// (VSET byte 13, 1-100, 0xFF none) that scales it, so the panel dims with the wall and night mode.
+static uint8_t g_dimLut[256];
+static uint8_t g_dimPct = 100;           // applied
+static uint8_t g_panelBright = 100;      // own setting, 10-100
+static volatile uint8_t g_panelFollow = 0xFF;
+static bool g_panelDrag;
+static constexpr int PB_Y = 198, PB_H = 34;
+
+static void st_dim_set(uint8_t pct)
+{
+    for (int i = 0; i < 256; i++) g_dimLut[i] = (uint8_t)(i * pct / 100);
+    g_dimPct = pct;
+}
+
+static uint8_t st_dim_target()
+{
+    uint32_t f = g_panelFollow;
+    if (f == 0 || f > 100) f = 100;
+    uint32_t p = (uint32_t)g_panelBright * f / 100;
+    return (uint8_t)(p < 5 ? 5 : p);
+}
+
 static void st_pix(uint16_t color, uint8_t &r, uint8_t &g, uint8_t &b)
 {
     r = (uint8_t)((color & 0xF800) >> 8);
     g = (uint8_t)((color & 0x07E0) >> 3);
     b = (uint8_t)((color & 0x001F) << 3);
+    if (g_dimPct < 100) {
+        r = g_dimLut[r];
+        g = g_dimLut[g];
+        b = g_dimLut[b];
+    }
 }
 
 static void st_window(int x, int y, int w, int h)
@@ -385,10 +415,11 @@ static const char *st_u8_wrap(const char *s, int cols, int *taken)
     return (const char *)p;
 }
 
-// Bar with a label left and the value right: volume and wall brightness.
-static void st_slider(int y0, const char *label, uint8_t value, uint16_t fillc)
+// Bar with a label left and the value right: volume, wall and panel brightness.
+static void st_slider(int y0, const char *label, uint8_t value, uint16_t fillc, int bh = 48)
 {
-    const int x0 = 16, bw = 448, bh = 48;
+    const int x0 = 16, bw = 448;
+    const int ty = y0 + (bh - 14) / 2;
     int filled = (int)value * bw / 100;
     int fillRight = x0 + filled;
     if (filled > 0) st_fill(x0, y0, filled, bh, fillc);
@@ -396,7 +427,7 @@ static void st_slider(int y0, const char *label, uint8_t value, uint16_t fillc)
     int x = x0 + 16;
     for (const char *s = label; *s; s++) {
         bool on = x + 8 < fillRight;
-        st_glyph(x, y0 + 17, *s, on ? ST_BLACK : ST_WHITE, on ? fillc : ST_TRACK, 2);
+        st_glyph(x, ty, *s, on ? ST_BLACK : ST_WHITE, on ? fillc : ST_TRACK, 2);
         x += 12;
     }
     char num[4];
@@ -404,7 +435,7 @@ static void st_slider(int y0, const char *label, uint8_t value, uint16_t fillc)
     x = x0 + bw - 16 - (int)strlen(num) * 12;
     for (char *s = num; *s; s++) {
         bool on = x + 8 < fillRight;
-        st_glyph(x, y0 + 17, *s, on ? ST_BLACK : ST_WHITE, on ? fillc : ST_TRACK, 2);
+        st_glyph(x, ty, *s, on ? ST_BLACK : ST_WHITE, on ? fillc : ST_TRACK, 2);
         x += 12;
     }
 }
@@ -771,6 +802,7 @@ enum { LIST_FAVS = 1, LIST_RADIO = 2, LIST_LAYOUTS = 3 };
 static constexpr int LIST_MAX = 64, NAME_LEN = 28;
 struct PanelList {
     volatile uint8_t gen, total, active, valid, dirty;
+    volatile uint8_t def;   // the default entry (layout verpixeld starts with), 0xFF none: VLST byte 10
     char name[LIST_MAX][NAME_LEN];
 };
 static PanelList g_lists[3];
@@ -801,13 +833,16 @@ static void st_list_chunk(const uint8_t *p, uint16_t n)
 {
     if (n < 8) return;
     uint8_t id = p[0], gen = p[1], total = p[2], first = p[3], count = p[4], active = p[5];
+    uint8_t def = p[6];     // older hosts send 0 here (padding); only the layouts list uses it
     if (id < 1 || id > 3) return;
     PanelList &L = g_lists[id - 1];
     if (total > LIST_MAX) total = LIST_MAX;
-    bool changed = L.gen != gen || L.total != total || L.active != active || !L.valid;
+    if (id != LIST_LAYOUTS || def >= total) def = 0xFF;
+    bool changed = L.gen != gen || L.total != total || L.active != active || L.def != def || !L.valid;
     L.gen = gen;
     L.total = total;
     L.active = active;
+    L.def = def;
     L.valid = 1;
     for (int i = 0; i < count; i++) {
         int idx = first + i;
@@ -840,6 +875,9 @@ static void st_set_note(const uint8_t *p, uint16_t n)
         g_alarmMin = am;
         g_alarmDays = p[8];
     }
+    uint8_t follow = n >= 10 ? p[9] : 0xFF;
+    if (follow != g_panelFollow) g_setDirty = 1;
+    g_panelFollow = follow;
 }
 
 // Music or radio. Held for 6 s, so one late or odd packet does not flip the screensaver.
@@ -925,7 +963,10 @@ static void st_list_rows(int listId, int y0, int rows, int pitch, int h, int fla
         if (idx == flashIdx) { bg = ST_WHITE; fg = ST_BLACK; }
         st_fill(16, y, 448, h, bg);
         if (act) st_tri(24, y + (h - 12) / 2, 12, fg, true);
-        st_text_u8(44, y + (h - 14) / 2, L.name[idx], fg, bg, 2, 34);
+        bool def = idx == L.def;
+        st_text_u8(44, y + (h - 14) / 2, L.name[idx], fg, bg, 2, def ? 29 : 34);
+        // The layout verpixeld starts with.
+        if (def) st_text(16 + 448 - 8 - 7 * 6, y + (h - 7) / 2, "DEFAULT", act ? ST_BLACK : ST_DIM, bg, 1);
     }
     if (L.total == 0) {
         const char *msg = st_play_known() ? "NOTHING HERE YET" : "WAITING FOR VERPIXELD";
@@ -979,8 +1020,8 @@ static void st_wall_page(bool full)
 static void st_info_draw(int i)
 {
     if (i >= 3) return;
-    int y = 206 + i * 24;
-    st_fill(16, y - 2, 448, 18, ST_BLACK);
+    int y = 238 + i * 15;
+    st_fill(16, y - 1, 448, 15, ST_BLACK);
     st_text(16, y, g_info[i], i == 0 ? ST_WHITE : ST_DIM, ST_BLACK, 2);
 }
 
@@ -1039,6 +1080,7 @@ static void st_more_page(bool full)
     }
     int aw = (int)strlen(at) * 12 - 2;
     st_text(297 - aw / 2, 163, at, aon ? ST_WHITE : ST_DIM, ST_HDR, 2);
+    st_slider(PB_Y, g_panelFollow <= 100 ? "PANEL x WALL" : "PANEL", g_panelBright, ST_ACCENT, PB_H);
     if (full)
         for (int i = 0; i < 3; i++) st_info_draw(i);
 }
@@ -1482,6 +1524,10 @@ static void st_poll()
         if (woke) coverBlock = millis() + 500;
         // Brightness goes out when the finger lifts.
         if (was && g_pendKey == KEY_BRIGHT) g_pendAt = 0;
+        if (g_panelDrag) {
+            g_panelDrag = false;
+            g_cfgDirty = true;
+        }
         woke = false;
         was = false;
         swallow = false;
@@ -1591,7 +1637,18 @@ static void st_poll()
         }
         break;
     case PAGE_MORE:
-        if (tap) st_more_touch(x, y);
+        if (y >= PB_Y - 4 && y < PB_Y + PB_H + 2) {
+            int v = (x - 16) * 100 / 448;
+            if (v < 10) v = 10;
+            if (v > 100) v = 100;
+            if (v != g_panelBright) {
+                g_panelBright = (uint8_t)v;
+                g_panelDrag = true;
+                st_slider(PB_Y, g_panelFollow <= 100 ? "PANEL x WALL" : "PANEL", g_panelBright, ST_ACCENT, PB_H);
+            }
+        } else if (tap) {
+            st_more_touch(x, y);
+        }
         break;
     }
     was = true;
@@ -1846,6 +1903,7 @@ static void st_scroll_draw(int y, int viewW)
     for (int copy = 0; copy < (slide ? 2 : 1); copy++) {
         const uint8_t *p = (const uint8_t *)g_scroll;
         int base = origin + copy * cycle;
+        const uint8_t fc = g_dimPct < 100 ? g_dimLut[0xFC] : 0xFC;
         for (int i = 0; i < cols; i++) {
             const uint8_t *g = st_font(st_utf8(p));
             int cx = base + i * 6;
@@ -1856,9 +1914,9 @@ static void st_scroll_draw(int y, int viewW)
                 for (int row = 0; row < 7; row++) {
                     if (bits & (1u << row)) {
                         int o = (row * viewW + x) * 3;
-                        buf[o] = 0xFC;
-                        buf[o + 1] = 0xFC;
-                        buf[o + 2] = 0xFC;
+                        buf[o] = fc;
+                        buf[o + 1] = fc;
+                        buf[o + 2] = fc;
                     }
                 }
             }
@@ -2255,4 +2313,20 @@ static void st_menu_clock(bool force)
     else snprintf(t, sizeof(t), "%02d:%02d", hh, mm);
     st_fill(16, 44, 96, 26, ST_BLACK);
     st_text(16, 46, t, ST_WHITE, ST_BLACK, 3);
+}
+
+// From loop(): a new panel brightness (own slider or the wall share) repaints the screen in it.
+// Not while the slider is dragged: a full repaint takes about 100 ms.
+static void st_dim_service()
+{
+    if (g_panelDrag) return;
+    uint8_t want = st_dim_target();
+    if (want == g_dimPct) return;
+    st_dim_set(want);
+    if (g_saver) {
+        g_saverClear = true;
+        if (g_picDrawn) g_picDrawn = 0;   // g_picGen stays: the picture is drawn again
+    } else {
+        st_redraw();
+    }
 }

@@ -63,7 +63,7 @@
 #include "hardware/dma.h"
 #include "hardware/clocks.h"
 
-#define FW_VERSION "28-1.2"
+#define FW_VERSION "28-1.3"   // dims with the wall when verpixeld asks (VSET byte 13)
 
 // The display SPI divides clk_sys by an even number. 120 MHz gives exactly 60 MHz;
 // the stock 150 MHz build lands at 37.5 MHz.
@@ -133,6 +133,7 @@
 #define MAGIC_VCLK 0x4B4C4356u    // 'VCLK'
 #define MAGIC_VPIC 0x43495056u    // 'VPIC'
 #define MAGIC_VCOV 0x564F4356u    // 'VCOV'
+#define MAGIC_VSET 0x54455356u    // 'VSET' (only byte 13 here: screen brightness with the wall)
 #define FLAG_DISCONT 0x0001u
 
 static uint8_t W6_MAC[6];
@@ -656,6 +657,10 @@ static void takePacket(const uint8_t *hdr, const uint8_t *pl, uint16_t dsize)
         st_cover_chunk(pl + 4, (uint16_t)(dsize - 4));
         return;
     }
+    if (magic == MAGIC_VSET && dsize >= 10) {
+        g_panelFollow = dsize >= 14 ? pl[13] : 0xFF;
+        return;
+    }
     if (magic != MAGIC_PTON || dsize < HDR_BYTES + 8) return;
     uint16_t flags;
     memcpy(&flags, pl + 12, 2);
@@ -847,6 +852,7 @@ void loop()
         st_scroll_tick();
         st_menu_clock(false);
         st_cover_service();
+        st_dim_service();
         hud_stats(false);
         if (g_saver && g_saverClear) st_draw_saver();
         bool quiet = !g_tone && (!g_lastPkt || (uint32_t)(millis() - g_lastPkt) > 300);

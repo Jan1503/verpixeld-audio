@@ -74,7 +74,7 @@
 #include "hardware/dma.h"
 #include "hardware/clocks.h"
 
-#define FW_VERSION "35-5.5"   // 5.4 + console channel test (ch l/r/lr/swap)
+#define FW_VERSION "35-5.7"   // 5.6 + marks the default layout on the WALL page (VLST byte 10)
 
 // The display SPI divides clk_sys by an even number. 120 MHz gives exactly 60 MHz;
 // the stock 150 MHz build lands at 37.5 MHz.
@@ -222,9 +222,10 @@ struct PersistCfg {
     uint8_t gw[4];
     uint8_t volume;
     uint8_t saverVu;    // 1 off; anything else (older configs too) on
+    uint8_t panelBright; // 10-100; 0 or more (older configs) 100
 };
 static const PersistCfg CFG_DEFAULT = {
-    CFG_MAGIC, 0, {192, 168, 10, 180}, {255, 255, 255, 0}, {192, 168, 10, 1}, 70, 0
+    CFG_MAGIC, 0, {192, 168, 10, 180}, {255, 255, 255, 0}, {192, 168, 10, 1}, 70, 0, 100
 };
 static uint8_t g_netMode = 0;
 static uint8_t g_cfgIp[4], g_cfgMask[4], g_cfgGw[4];
@@ -252,6 +253,8 @@ static void applyCfg(const PersistCfg &c)
     memcpy(g_cfgGw, c.gw, 4);
     g_volume = c.volume > 100 ? 70 : c.volume;
     g_saverVu = c.saverVu != 1;
+    g_panelBright = c.panelBright >= 10 && c.panelBright <= 100 ? c.panelBright : 100;
+    st_dim_set(st_dim_target());
 }
 static void loadCfg()
 {
@@ -338,6 +341,7 @@ static void saveCfg()
     c.netMode = g_netMode;
     c.volume = g_volume;
     c.saverVu = g_saverVu ? 0 : 1;
+    c.panelBright = g_panelBright;
     memcpy(c.ip, g_cfgIp, 4);
     memcpy(c.mask, g_cfgMask, 4);
     memcpy(c.gw, g_cfgGw, 4);
@@ -1335,6 +1339,7 @@ void loop()
         st_menu_clock(false);
         st_cover_service();
         st_transport_service();
+        st_dim_service();
         st_pages_service();
         hud_stats(false);
         if (g_saver && g_saverClear) st_draw_saver();
