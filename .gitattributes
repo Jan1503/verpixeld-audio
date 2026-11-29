@@ -1,0 +1,3 @@
+# Files that run or are read on Linux keep LF line ends on Windows checkouts too.
+*.sh text eol=lf
+linux/reterminal/* text eol=lf
