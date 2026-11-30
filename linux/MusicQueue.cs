@@ -18,6 +18,8 @@ public sealed class MusicQueue
     private readonly object _gate = new();
     private readonly List<Item> _items = [];
     private Item? _current;
+    // The last song the queue started, while nothing else played after it: play after a stop starts it again.
+    private Item? _resume;
     private DateTime _startedAt;
     private bool _sawPlaying;
     private PlayState _last;
@@ -43,6 +45,14 @@ public sealed class MusicQueue
         board.KeySent += key =>
         {
             if (key == PanelKey.Stop) Stop();
+        };
+        board.PlayOverride = () =>
+        {
+            Item? again;
+            lock (_gate) again = _resume;
+            if (again == null || _board.Host.State != PlayState.Stopped) return false;
+            _ = Task.Run(() => Play(again));
+            return true;
         };
         board.NextOverride = () =>
         {
@@ -151,6 +161,7 @@ public sealed class MusicQueue
         lock (_gate)
         {
             _current = item;
+            _resume = item;
             _startedAt = DateTime.UtcNow;
             _sawPlaying = false;
         }
@@ -189,6 +200,8 @@ public sealed class MusicQueue
         {
             current = _current;
             if (current != null && state == PlayState.Playing) _sawPlaying = true;
+            // Something else plays (radio, a film): play after a stop belongs to verpixeld again.
+            if (current == null && state == PlayState.Playing) _resume = null;
             if (state == PlayState.Playing)
             {
                 _lastPos = _board.Host.ExpectedPositionMs();

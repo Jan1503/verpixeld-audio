@@ -35,10 +35,18 @@ function renderMusic() {
   } else {
     host.className = 'rows';
     const list = music.songs ? (music.view === 'saved' ? music.songs.saved : music.songs.history) || [] : null;
+    // The station once above its songs, not on every row.
+    let station = null;
     host.innerHTML = list == null ? '<div class="empty">Loading…</div>'
-      : list.length ? list.map((s, i) =>
-        `<button class="row-item" data-find="${i}"><span class="row-name">${esc(s.title)}</span>` +
-        `<span class="row-meta">${esc(s.source || '')}</span><span data-icon="search"></span></button>`).join('')
+      : list.length ? list.map((s, i) => {
+        // Some stations stuff their name with keywords ("#CLUB CHARTS -> TOP 100 || IMMER AKTUELL || …"):
+        // the first part is enough.
+        const head = (s.source || '') !== station && s.source
+          ? `<div class="row-group">${esc(s.source.split(/\s*\|\|\s*/)[0])}</div>` : '';
+        station = s.source || '';
+        return head + `<button class="row-item" data-find="${i}"><span class="row-name"><span class="mq">${esc(s.title)}</span></span>` +
+          `<span data-icon="search"></span></button>`;
+      }).join('')
         : '<div class="empty">Nothing yet. "Remember" on the PLAY page or the radio keeps a song here.</div>';
   }
   applyIcons(host);
@@ -51,13 +59,21 @@ async function musicSearch(q) {
   $('music-results').innerHTML = '<div class="empty">Searching…</div>';
   try {
     const videos = music.kind === 'videos';
-    let r = await vp('/api/music/search', { method: 'POST', body: { query: q, maxResults: 24, preferVideo: videos } });
-    if (r.success === false) throw new Error(r.message || 'search failed');
+    const ask = async v => {
+      try { return await vp('/api/music/search', { method: 'POST', body: { query: q, maxResults: 24, preferVideo: v } }); }
+      catch (err) { return { success: false, message: err.message }; }
+    };
+    // YouTube Music sometimes sends a result its library cannot read ("Required token is null"): then the
+    // other kind, which comes from another list.
+    let r = await ask(videos);
+    if (r.success === false) {
+      send({ t: 'log', msg: `music search "${q}": ${r.message}; trying ${videos ? 'songs' : 'videos'}` });
+      r = await ask(!videos);
+      if (r.success === false) throw new Error(r.message || 'search failed');
+    }
     // No songs (YouTube Music sometimes answers empty): try videos, then once more.
-    if (!(r.results || []).length)
-      r = await vp('/api/music/search', { method: 'POST', body: { query: q, maxResults: 24, preferVideo: !videos } });
-    if (!(r.results || []).length)
-      r = await vp('/api/music/search', { method: 'POST', body: { query: q, maxResults: 24, preferVideo: videos } });
+    if (!(r.results || []).length) r = await ask(!videos);
+    if (!(r.results || []).length) r = await ask(videos);
     music.results = r.results || [];
     if (!music.results.length) send({ t: 'log', msg: `music search "${q}": verpixeld found nothing` });
   } catch (err) {

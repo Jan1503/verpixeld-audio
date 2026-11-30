@@ -162,6 +162,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 44px;
 
 /* Long list names scroll back and forth (pause at both ends) */
 .item-name .mq { display: inline-block; }
+.chip.flash { background: var(--accent); color: #fff; transition: none; }
 .item-name.marquee { text-overflow: clip; }
 .item-name.marquee .mq { animation: mq 6s ease-in-out infinite alternate; will-change: transform; }
 @keyframes mq { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--mq)); } }

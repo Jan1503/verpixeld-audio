@@ -42,7 +42,7 @@ function showStations(list, saved, heading) {
 
 /** Card titles too long for the card scroll like the list buttons. */
 function marqueeCards(root) {
-  requestAnimationFrame(() => root.querySelectorAll('.card-title').forEach(box => {
+  requestAnimationFrame(() => root.querySelectorAll('.card-title, .row-name').forEach(box => {
     const inner = box.firstElementChild;
     if (!inner || !box.clientWidth) return;
     const over = inner.scrollWidth - box.clientWidth;

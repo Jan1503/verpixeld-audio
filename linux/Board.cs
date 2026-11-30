@@ -57,6 +57,12 @@ public sealed class Board : IDisposable
     /// <summary>Asked first when "next" is pressed on the device: true when the music queue took it.</summary>
     public Func<bool>? NextOverride { get; set; }
 
+    /// <summary>
+    ///     Asked first for play/pause: true when the music queue took it (play after a stop starts its last song
+    ///     again; verpixeld cannot resume a YouTube song it already let go of).
+    /// </summary>
+    public Func<bool>? PlayOverride { get; set; }
+
     /// <summary>A panel button went to verpixeld (the music queue listens for Stop).</summary>
     public event Action<PanelKey>? KeySent;
 
@@ -165,6 +171,7 @@ public sealed class Board : IDisposable
     /// <summary>A panel button to verpixeld, three times with one sequence, as the RP2350 boards do.</summary>
     public bool SendKey(PanelKey key, ushort arg = 0, byte generation = 0)
     {
+        if (key == PanelKey.PlayPause && PlayOverride?.Invoke() == true) return true;
         var to = _ctl;
         if (to == null) return false;
         var b = new byte[10];

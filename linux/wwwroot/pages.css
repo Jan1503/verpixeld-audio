@@ -64,6 +64,11 @@
 .row-item .icon { width: 24px; height: 24px; flex: none; }
 .row-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-meta { font-size: 15px; color: var(--muted); white-space: nowrap; }
+.row-name .mq { display: inline-block; }
+.row-name.marquee { text-overflow: clip; }
+.row-name.marquee .mq { animation: mq 6s ease-in-out infinite alternate; }
+.row-group { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 4px 0; }
+.row-group:first-child { margin-top: 0; }
 
 /* Tiles (folders, layouts) */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }

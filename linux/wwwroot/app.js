@@ -309,6 +309,19 @@ function renderList(l) {
  * Names too long for their button scroll slowly back and forth, so the whole name can be read. Measured
  * when the page is visible (a hidden page has no widths).
  */
+/** "Remember" on PLAY: through verpixeld's API when its address is known, so the page can say what it kept. */
+async function rememberSong(btn) {
+  btn.classList.add('flash');
+  setTimeout(() => btn.classList.remove('flash'), 900);
+  if (!vpReady()) { key(16); toast('Remembered (MUSIC → Remembered)'); return; }
+  try {
+    const r = await vp('/api/songs/save', { method: 'POST' });
+    if (r.success === false) throw new Error(r.message || 'Nothing to remember');
+    toast(`Remembered: ${r.song && r.song.title ? r.song.title : 'this song'}`);
+    if (typeof music !== 'undefined') music.songs = null;
+  } catch (err) { toast(err.message, true); }
+}
+
 function marquee(root) {
   requestAnimationFrame(() => root.querySelectorAll('.item-name').forEach(box => {
     const inner = box.firstElementChild;
@@ -407,6 +420,7 @@ document.addEventListener('click', e => {
   if (!b) return;
   // Next with songs in the music queue plays the queue's next song.
   if (b.dataset.key === '4' && st && st.queue && st.queue.items.length) { send({ t: 'queue', op: 'skip' }); return; }
+  if (b.dataset.key === '16') { rememberSong(b); return; }
   if (b.dataset.key) { key(+b.dataset.key); return; }
   if (b.dataset.list) {
     key(KEY.Select, (+b.dataset.list << 12) | +b.dataset.index, +b.dataset.gen);
