@@ -207,13 +207,29 @@ function position() {
 
 function setOn(id, on) { $(id).classList.toggle('on', !!on); }
 
+/**
+ * verpixeld's panel title: "Artist - Title", radio "Artist - Title · Station" (or just the station).
+ * Returns the song title and the line under it (artist, station).
+ */
+function splitTitle(text) {
+  let t = (text || '').trim(), station = '';
+  const dot = t.lastIndexOf(' · ');
+  if (dot > 0) { station = t.slice(dot + 3).trim(); t = t.slice(0, dot).trim(); }
+  let artist = '';
+  const dash = t.indexOf(' - ');
+  if (dash > 0) { artist = t.slice(0, dash).trim(); t = t.slice(dash + 3).trim(); }
+  return { title: t, artist, station, sub: [artist, station].filter(Boolean).join(' · ') };
+}
+
 function render() {
   if (!st) return;
   $('online').classList.toggle('on', st.online);
   // verpixeld keeps sending the last title after a stop; show it only while something plays.
   const playingTitle = st.state ? st.title || '' : '';
-  $('top-title').textContent = playingTitle;
-  $('title').textContent = playingTitle || (st.state ? '' : 'Nothing playing');
+  const song = splitTitle(playingTitle);
+  $('top-title').textContent = song.artist ? `${song.artist} – ${song.title}` : song.title || song.station;
+  $('title').textContent = song.title || (st.state ? '' : 'Nothing playing');
+  $('artist').textContent = song.sub;
   // The volume that is heard: verpixeld's (it sets every panel that plays the sound) once its address is
   // known; the panel's own without it.
   const rv = window.remoteVolume;
@@ -365,8 +381,10 @@ function renderSaverMode() {
   $('saver-pic').style.display = showPic ? 'block' : 'none';
   $('saver-cover-box').style.display = showCover ? 'block' : 'none';
   // The clock shows the date under it, or what plays.
-  $('saver-title').textContent = showCover ? (st.title || '')
-    : clockMode ? (st && st.state ? st.title || '' : new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))
+  const saverParts = splitTitle(st.title);
+  const saverLine = [saverParts.title, saverParts.sub].filter(Boolean).join(' — ');
+  $('saver-title').textContent = showCover ? saverLine
+    : clockMode ? (st && st.state ? saverLine : new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))
     : '';
   $('saver-weather').innerHTML = clockMode && typeof weatherHtml === 'function' ? weatherHtml(st && st.weather) : '';
   if (showPic) drawSaverPicture();

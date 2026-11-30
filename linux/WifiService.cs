@@ -18,6 +18,85 @@ public sealed class WifiService
 
     public string? LastError { get; private set; }
 
+    /// <summary>What the band guard did last, for the MORE page and the log.</summary>
+    public string? BandNote { get; private set; }
+
+    public enum BandMove { Stay, To24, BackToAuto }
+
+    /// <summary>
+    ///     One look at the networks of the connected SSID. NetworkManager keeps the band it once chose, even
+    ///     when 5 GHz hardly reaches the panel and 2.4 GHz of the same router is strong (the reTerminal in its
+    ///     case: 5 GHz 42 %, 2.4 GHz 65 %, 112 ms ping). Weak 5 GHz with a clearly better 2.4 GHz: pin the
+    ///     connection to 2.4 GHz. Pinned and the 5 GHz network strong again: back to automatic.
+    /// </summary>
+    internal static BandMove Decide(bool on5, int signal, int best24, int best5, bool pinnedTo24)
+    {
+        if (!pinnedTo24 && on5 && signal < 50 && best24 >= signal + 15) return BandMove.To24;
+        if (pinnedTo24 && best5 >= 70) return BandMove.BackToAuto;
+        return BandMove.Stay;
+    }
+
+    /// <summary>Checks the band once a minute (see <see cref="Decide" />); one change at most every 10 minutes.</summary>
+    public async Task BandGuardAsync(CancellationToken ct)
+    {
+        if (!Available) return;
+        var lastMove = DateTime.MinValue;
+        var strong5 = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(60), ct); }
+            catch (OperationCanceledException) { return; }
+            try
+            {
+                string? connection = null;
+                foreach (var line in Lines((await RunAsync("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev")).Out))
+                {
+                    var f = SplitTerse(line);
+                    if (f.Count >= 4 && f[1] == "wifi" && f[2] == "connected") connection = f[3];
+                }
+                if (string.IsNullOrEmpty(connection)) continue;
+                string? ssid = null;
+                int freq = 0, signal = 0, best24 = 0, best5 = 0;
+                var rows = Lines((await RunAsync("-t", "-f", "IN-USE,SSID,FREQ,SIGNAL", "dev", "wifi", "list", "--rescan", "auto")).Out)
+                    .Select(SplitTerse).Where(f => f.Count >= 4).ToList();
+                foreach (var f in rows.Where(f => f[0] == "*"))
+                {
+                    ssid = f[1];
+                    freq = Mhz(f[2]);
+                    int.TryParse(f[3], out signal);
+                }
+                if (ssid == null) continue;
+                foreach (var f in rows.Where(f => f[1] == ssid))
+                {
+                    int.TryParse(f[3], out var s);
+                    if (Mhz(f[2]) < 3000) best24 = Math.Max(best24, s);
+                    else best5 = Math.Max(best5, s);
+                }
+                var band = (await RunAsync("-g", "802-11-wireless.band", "con", "show", connection)).Out.Trim();
+                var pinned = band == "bg";
+                strong5 = pinned && best5 >= 70 ? strong5 + 1 : 0;
+                var move = Decide(freq >= 3000, signal, best24, best5, pinned);
+                // Back to 5 GHz only after three strong looks in a row; never twice within 10 minutes.
+                if (move == BandMove.BackToAuto && strong5 < 3) move = BandMove.Stay;
+                if (move == BandMove.Stay || DateTime.UtcNow - lastMove < TimeSpan.FromMinutes(10)) continue;
+                lastMove = DateTime.UtcNow;
+                var to = move == BandMove.To24 ? "bg" : "";
+                BandNote = move == BandMove.To24
+                    ? $"5 GHz weak ({signal} %), 2.4 GHz {best24} %: switched to 2.4 GHz"
+                    : $"5 GHz strong again ({best5} %): band back to automatic";
+                _log.LogInformation("Wi-Fi band: {Note}", BandNote);
+                await RunAsync("con", "modify", connection, "802-11-wireless.band", to);
+                await RunAsync("--wait", "30", "con", "up", connection);
+            }
+            catch (Exception ex)
+            {
+                _log.LogDebug("band guard: {Message}", ex.Message);
+            }
+        }
+    }
+
+    private static int Mhz(string s) => int.TryParse(s.Split(' ')[0], out var v) ? v : 0;
+
     public async Task<JsonObject> StatusAsync()
     {
         var o = new JsonObject { ["available"] = Available };
@@ -39,6 +118,7 @@ public sealed class WifiService
         o["connection"] = connection;
         o["ip"] = WlanIp();
         o["error"] = LastError;
+        o["band"] = BandNote;
         return o;
     }
 

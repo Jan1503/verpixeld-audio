@@ -49,6 +49,8 @@ main { position: absolute; top: var(--top); bottom: var(--tabs); left: 0; right:
 .cover-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 160px; color: #2a3142; }
 .play-right { flex: 1; display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .title { font-size: 38px; font-weight: 600; line-height: 1.2; max-height: 2.4em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.artist { font-size: 24px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artist:empty { display: none; }
 .progress-row { display: flex; align-items: center; gap: 16px; }
 .time { font-size: 20px; color: var(--muted); min-width: 70px; text-align: center; font-variant-numeric: tabular-nums; }
 .progress { flex: 1; height: 44px; display: flex; align-items: center; position: relative; }

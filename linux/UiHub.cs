@@ -33,6 +33,7 @@ public sealed class UiHub
         _queue = queue;
         _weather = weather;
         _wifi = new WifiService(log);
+        _ = Task.Run(() => _wifi.BandGuardAsync(CancellationToken.None));
         queue.Changed += () => _dirty = true;
         queue.Notice += text => Broadcast(true, Encoding.UTF8.GetBytes(
             new JsonObject { ["t"] = "toast", ["msg"] = text, ["bad"] = true }.ToJsonString()));
