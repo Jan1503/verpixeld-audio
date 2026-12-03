@@ -62,7 +62,10 @@ public static class Status
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces()
                          .Where(n => n.OperationalStatus == OperationalStatus.Up &&
-                                     n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                                     n.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
+                                     // Docker's bridge and its links are no address verpixeld can reach.
+                                     !n.Name.StartsWith("docker") && !n.Name.StartsWith("veth") &&
+                                     !n.Name.StartsWith("br-"))
                          .OrderBy(n => n.NetworkInterfaceType == NetworkInterfaceType.Ethernet ? 0 : 1))
             {
                 var ip = nic.GetIPProperties().UnicastAddresses

@@ -60,5 +60,25 @@ LTR-303 at `/sys/bus/iio/devices/iio:device0/in_illuminance_input`; backlight at
 - Wired is best. On Wi-Fi (5 GHz, −73 dBm through a floor) the wall picture runs at ~27 fps after
   turning power saving off; sound breaks up at that signal. 2.4 GHz was no better on our unit (it dropped
   the link twice: "too many missed ACKs").
-- A device that moves from cable to Wi-Fi gets a new address: add it as a panel again in verpixeld (and
-  remove the old one), or reserve one address per interface in the router.
+- A device that moves from cable to Wi-Fi gets a new address. verpixeld follows it now: it remembers each
+  panel's name ("host" in /status); a panel gone for 15 s is looked for by that name in the subnet once a
+  minute, and a panel that reports another address (back on LAN while Wi-Fi is still up) moves there if it
+  answers with the same name. Before that, the reTerminal on Wi-Fi got no sound, pictures or play state at
+  all (verpixeld kept sending to the LAN address), which made it look frozen.
+- The service pins Wi-Fi to 2.4 GHz when 5 GHz is weak and 2.4 GHz of the same network clearly stronger
+  (measured 30.11.: 5 GHz −76 dBm, 14 Mbit/s, ping 112 ms; 2.4 GHz −58 dBm, 72 Mbit/s, ping 7 ms).
+- 2.4 GHz channel 6 is crowded here (8 networks, among them a printer's Wi-Fi Direct at 65 %), and all three
+  of the router's networks sit on it; channels 1 and 11 were empty. The ESP32 speaker (2.4 GHz only) loses
+  packets in bursts there. Moving the router's 2.4 GHz to channel 1 or 11 is the next thing to try.
+- 01.12.: with channel 6 excluded, two access points of the network (94:2A:6F:7C:23:56 and
+  1C:0B:8B:54:CD:DB) both sat on channel 1. The reTerminal then lost 45 % of its pings to the router over
+  Wi-Fi and dropped the link with reason 34 (too many unacknowledged frames: a disturbed channel). Give each
+  access point its own fixed 2.4 GHz channel (1 and 11).
+- The antenna: Seeed's image sets `dtparam=ant2` (the external antenna in the case on the CM4's U.FL
+  socket). The onboard antenna was weaker in a test (−75 instead of −68 dBm), so `ant2` stays.
+- Bluetooth shares the radio with 2.4 GHz Wi-Fi; switching it off helped a little. It is not needed here.
+- A weak Wi-Fi link hurts the others on the same access point even when nothing uses it: the reTerminal
+  (best access point 52 %, the next 37 % at −79 dBm) kept retrying at low rates. With its radio off, the
+  ESP32 speaker on the same access point went from over 1000 lost packets a minute to 120 in 3 minutes. The
+  service now switches Wi-Fi off while the LAN cable is in and on again without it (unless it was switched
+  off on the MORE page). At this spot the reTerminal belongs on the cable.

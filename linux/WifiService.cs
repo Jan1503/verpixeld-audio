@@ -42,10 +42,14 @@ public sealed class WifiService
         if (!Available) return;
         var lastMove = DateTime.MinValue;
         var strong5 = 0;
+        var tick = 0;
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(TimeSpan.FromSeconds(60), ct); }
+            try { await Task.Delay(TimeSpan.FromSeconds(10), ct); }
             catch (OperationCanceledException) { return; }
+            try { await CableGuardAsync(); }
+            catch (Exception ex) { _log.LogDebug("cable guard: {Message}", ex.Message); }
+            if (++tick % 6 != 0) continue;   // the band once a minute
             try
             {
                 string? connection = null;
@@ -92,6 +96,35 @@ public sealed class WifiService
             {
                 _log.LogDebug("band guard: {Message}", ex.Message);
             }
+        }
+    }
+
+    // Switched off on the panel's own page (MORE -> Wi-Fi): then the cable guard leaves it off.
+    private bool _userRadioOff;
+
+    /// <summary>
+    ///     With the LAN cable in, the Wi-Fi radio goes off; without it, back on (unless it was switched off on
+    ///     the panel's page). A weak Wi-Fi link that is not even used still sends: slow, with retries, and it
+    ///     takes air time from everything else on that access point (measured 01.12.: the ESP32 speaker on the
+    ///     same access point lost over 1000 packets a minute, 120 in 3 minutes once the reTerminal's radio was off).
+    /// </summary>
+    private async Task CableGuardAsync()
+    {
+        var carrier = File.Exists("/sys/class/net/eth0/carrier") &&
+                      (await File.ReadAllTextAsync("/sys/class/net/eth0/carrier")).Trim() == "1";
+        var radioOn = (await RunAsync("radio", "wifi")).Out.Trim() == "enabled";
+        if (carrier && radioOn)
+        {
+            await RunAsync("radio", "wifi", "off");
+            BandNote = "LAN cable in: Wi-Fi off";
+            _log.LogInformation("Wi-Fi: {Note}", BandNote);
+        }
+        else if (!carrier && !radioOn && !_userRadioOff)
+        {
+            // No cable and no Wi-Fi would leave the panel without a network.
+            await RunAsync("radio", "wifi", "on");
+            BandNote = "LAN cable out: Wi-Fi on";
+            _log.LogInformation("Wi-Fi: {Note}", BandNote);
         }
     }
 
@@ -174,6 +207,7 @@ public sealed class WifiService
     public async Task<bool> RadioAsync(bool on)
     {
         if (!Available) return false;
+        _userRadioOff = !on;
         var r = await RunAsync("radio", "wifi", on ? "on" : "off");
         _log.LogInformation("Wi-Fi radio {State}: {Code}", on ? "on" : "off", r.Code);
         return r.Code == 0;
