@@ -18,13 +18,10 @@ Two product sketches share the codec, Ethernet and web UI. The display driver an
 | `verpixeld_audio_ili9488` | Binghe KMRTM35018-SPI | 3.5" ILI9488 | 480×320 landscape | 18-bit (3 bytes/pixel) |
 
 `ili9488_test` and `tjctm24028_test` are bench sketches for a bare panel. They are not the audio image.
-`noritake_test` is the bench sketch for the VFD (wiring, level shifter, serial timing).
-
-[`verpixeld_speaker/`](verpixeld_speaker/README.md) is a third board of its own: an **ESP32-S3-Zero** on
-Wi-Fi with two MAX98357A in stereo, a rotary encoder and an optional Noritake GU128X64-800B VFD for title,
-artist, time, spectrum and clock. It reports `"screen":1`, so verpixeld sends it sound, title, clock and play
-state but no pictures, covers or lists, and `"dup":1`, so every sound packet comes a second time to fill
-what Wi-Fi loses.
+The ESP32-S3 speaker with the Noritake VFD has moved to its own repository and name:
+**[Phosphor](https://github.com/Jan1503/phosphor-radio)**, a Wi-Fi radio with AirPlay, alarm clock and a VFD,
+that still serves as a verpixeld speaker (`"kind":"verpixeld-audio"`, `"board":"esp32-speaker"`,
+`"screen":1`). Its history up to 0.8 is in this repository as `verpixeld_speaker/` and `noritake_test/`.
 
 Firmware versions on the boot screen: `28-1.3` and `35-5.7`.
 
@@ -37,7 +34,7 @@ wall picture, the ones marked for sound play it from one schedule, and each has 
 | 2.8" RP2350 | 320×240 SPI | I2S DAC / WM8960 | 160×120 RGB565 (`VPIC`) |
 | 3.5" RP2350 | 480×320 SPI | I2S DAC / WM8960 | up to 480×160 RGB565 (`VPIC`) |
 | [Linux](linux/README.md) (reTerminal) | 1280×720 DSI, browser | ALSA: I2S or USB | the wall's real size as JPEG (`VJPG`) |
-| [ESP32-S3 speaker](verpixeld_speaker/README.md) | Noritake 128×64 VFD (optional) | two MAX98357A, stereo, Wi-Fi | none (`"screen":1`) |
+| [Phosphor](https://github.com/Jan1503/phosphor-radio) (ESP32-S3) | Noritake 128×64 VFD (optional) | two MAX98357A, stereo, Wi-Fi | none (`"screen":1`) |
 
 ## What both boards do
 
@@ -169,10 +166,8 @@ the artist under the title.
 
 ## ESP32 speaker with VFD
 
-See [verpixeld_speaker/README.md](verpixeld_speaker/README.md) (wiring, first start, encoder, web page,
-update over Wi-Fi) and [noritake_test/README.md](noritake_test/README.md) for the VFD on its own: jumper J2
-for serial, a level shifter (the display wants 4 V for high), its own 5 V supply, and the initialisation
-the glass needs after every reset.
+Now **[Phosphor](https://github.com/Jan1503/phosphor-radio)**: wiring, first start, the VFD bench sketch,
+build and update are there.
 
 ## Build
 
