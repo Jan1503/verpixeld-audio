@@ -54,18 +54,6 @@ public sealed class Board : IDisposable
     /// </summary>
     public Func<int, bool>? VolumeOverride { get; set; }
 
-    /// <summary>Asked first when "next" is pressed on the device: true when the music queue took it.</summary>
-    public Func<bool>? NextOverride { get; set; }
-
-    /// <summary>
-    ///     Asked first for play/pause: true when the music queue took it (play after a stop starts its last song
-    ///     again; verpixeld cannot resume a YouTube song it already let go of).
-    /// </summary>
-    public Func<bool>? PlayOverride { get; set; }
-
-    /// <summary>A panel button went to verpixeld (the music queue listens for Stop).</summary>
-    public event Action<PanelKey>? KeySent;
-
     /// <summary>A device key asked for the screensaver (wake or sleep), for the UI.</summary>
     public event Action? SaverRequested;
 
@@ -171,7 +159,6 @@ public sealed class Board : IDisposable
     /// <summary>A panel button to verpixeld, three times with one sequence, as the RP2350 boards do.</summary>
     public bool SendKey(PanelKey key, ushort arg = 0, byte generation = 0)
     {
-        if (key == PanelKey.PlayPause && PlayOverride?.Invoke() == true) return true;
         var to = _ctl;
         if (to == null) return false;
         var b = new byte[10];
@@ -190,7 +177,6 @@ public sealed class Board : IDisposable
             }
         });
         _log.LogInformation("key {Key} {Arg}", key, arg);
-        KeySent?.Invoke(key);
         return true;
     }
 
@@ -308,8 +294,8 @@ public sealed class Board : IDisposable
             case "stop": SendKey(PanelKey.Stop); break;
             case "prev": SendKey(PanelKey.Previous); break;
             case "next":
-                // The music queue plays its next song when it has one; otherwise verpixeld's next.
-                if (NextOverride?.Invoke() != true) SendKey(PanelKey.Next);
+                // verpixeld plays the music queue's next song when it has one.
+                SendKey(PanelKey.Next);
                 break;
             case "wallpower": SendKey(PanelKey.WallPower); break;
             case "saver": SaverRequested?.Invoke(); break;

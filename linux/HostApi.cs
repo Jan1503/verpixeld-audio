@@ -120,15 +120,22 @@ public sealed class HostApi
         return true;
     }
 
-    /// <summary>A call from the service itself (music queue), as JSON; null when verpixeld does not answer.</summary>
-    public async Task<JsonNode?> PostAsync(string path, object body, CancellationToken ct = default)
+    /// <summary>A POST from the service itself, as JSON; null when verpixeld does not answer.</summary>
+    public Task<JsonNode?> PostAsync(string path, object body, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, path, body, ct);
+
+    /// <summary>A call from the service itself (music queue, weather), as JSON; null when verpixeld does not answer.</summary>
+    public async Task<JsonNode?> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct = default)
     {
         var baseUrl = BaseUrl;
         if (baseUrl == null) return null;
         try
         {
-            using var content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-            using var response = await _http.PostAsync($"{baseUrl}/{path.TrimStart('/')}", content, ct);
+            using var request = new HttpRequestMessage(method, $"{baseUrl}/{path.TrimStart('/')}");
+            if (body != null)
+                request.Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8,
+                    "application/json");
+            using var response = await _http.SendAsync(request, ct);
             return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
         }
         catch

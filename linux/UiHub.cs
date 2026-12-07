@@ -219,10 +219,10 @@ public sealed class UiHub
                     if (item.Url.Length > 0) await _queue.Add(item, (string?)m["where"] ?? "last");
                     break;
                 case "remove":
-                    _queue.Remove((int?)m["index"] ?? -1);
+                    await _queue.Remove((int?)m["index"] ?? -1);
                     break;
                 case "clear":
-                    _queue.Clear();
+                    await _queue.Clear();
                     break;
                 case "skip":
                     await _queue.Skip();

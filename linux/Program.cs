@@ -27,7 +27,7 @@ using var board = new Board(settings, settingsPath, log, udpPort, picPort);
 var hostApi = new HostApi(board, log);
 board.VolumeOverride = hostApi.StepVolume;
 var queue = new MusicQueue(board, hostApi, log);
-var weather = new WeatherService(board, log);
+var weather = new WeatherService(board, hostApi, log);
 var hub = new UiHub(board, log, hostApi, queue, weather);
 board.Start();
 
