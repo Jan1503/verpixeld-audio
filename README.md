@@ -23,6 +23,9 @@ The ESP32-S3 speaker with the Noritake VFD has moved to its own repository and n
 that still serves as a verpixeld speaker (`"kind":"verpixeld-audio"`, `"board":"esp32-speaker"`,
 `"screen":1`). Its history up to 0.8 is in this repository as `verpixeld_speaker/` and `noritake_test/`.
 
+The 10.1" ESP32-P4 touch panel has its own repository, too: **Regie** (`regie-panel`), also found by verpixeld as
+`"kind":"verpixeld-audio"`, with `"board":"p4"`.
+
 Firmware versions on the boot screen: `28-1.3` and `35-5.7`.
 
 verpixeld can drive several panels at once (Settings → Audio → Panels): each one is a remote with cover and
@@ -35,6 +38,7 @@ wall picture, the ones marked for sound play it from one schedule, and each has 
 | 3.5" RP2350 | 480×320 SPI | I2S DAC / WM8960 | up to 480×160 RGB565 (`VPIC`) |
 | [Linux](linux/README.md) (reTerminal) | 1280×720 DSI, browser | ALSA: I2S or USB | the wall's real size as JPEG (`VJPG`) |
 | [Phosphor](https://github.com/Jan1503/phosphor-radio) (ESP32-S3) | Noritake 128×64 VFD (optional) | two MAX98357A, stereo, Wi-Fi | none (`"screen":1`) |
+| Regie (ESP32-P4) | 1280×800 DSI touch, LVGL | ES8311, one speaker, Wi-Fi | the wall's real size as JPEG (`VJPG`) |
 
 ## What both boards do
 
@@ -65,7 +69,7 @@ The 3.5" picture path accepts the fast 1440-byte chunks. The 2.8" path stays on 
 | **MORE** | **Screensaver (music, radio)** | |
 | <img src="docs/panel-more.png" alt="MORE page" width="300"> | <img src="docs/panel-saver.png" alt="Screensaver with cover, clock, title and spectrum" width="300"> | |
 
-The pictures are drawn from the firmware's own layout and 5×7 font at 2× (not photos of the glass); titles, stations and layouts are made-up examples. FAVS looks like RADIO. The plan for a 10.1" ESP32-P4 panel is in [`docs/p4-kit-d.md`](docs/p4-kit-d.md).
+The pictures are drawn from the firmware's own layout and 5×7 font at 2× (not photos of the glass); titles, stations and layouts are made-up examples. FAVS looks like RADIO.
 
 Five pages, chosen in the tab bar at the bottom (y 284–320): **PLAY · FAVS · RADIO · WALL · MORE**. The first touch on the screensaver only wakes it; the page stays where it was.
 
