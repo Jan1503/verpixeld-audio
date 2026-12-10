@@ -157,6 +157,9 @@ public sealed class UiHub
                 case "mute":
                     _board.ToggleMute();
                     break;
+                case "silence":
+                    _board.SilenceAlert();
+                    break;
                 case "screen":
                     _board.SetScreen((int)(m["v"] ?? 80));
                     break;
@@ -311,6 +314,14 @@ public sealed class UiHub
             ["alarmDays"] = h.AlarmDays,
             ["panelFactor"] = h.PanelBrightness,
             ["fill"] = h.Fill,
+            ["alert"] = h.AlertNow == 0 ? null : new JsonObject
+            {
+                ["kind"] = h.AlertNow,
+                ["id"] = h.AlertId,
+                ["flags"] = h.AlertFlags,
+                ["text"] = h.AlertText,
+                ["silenced"] = _board.AlertSilenced
+            },
             ["clock"] = time?.ToString("HH:mm:ss"),
             ["lists"] = lists,
             ["vol"] = _board.Audio.Volume,

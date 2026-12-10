@@ -359,6 +359,7 @@ function esc(s) {
 
 function setSaver(on) {
   if (on === saverOn) return;
+  if (on && typeof alertUi !== 'undefined' && alertUi.kind) return;   // a ring or smoke stays in view
   saverOn = on;
   $('saver').classList.toggle('on', on);
   send({ t: 'saver', on });

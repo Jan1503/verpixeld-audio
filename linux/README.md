@@ -7,6 +7,8 @@ looks like the RP2350 boards:
 - sound and panel data on UDP 7779, the wall picture on UDP 7780 (`pic` in `/status`)
 - the wall picture as JPEG in the wall's real size (`VJPG`), not the 480-wide RGB565 of the small boards
 - list names up to 95 bytes (`VLSX`) next to the 27-byte ones
+- `VALV` once a second to where the last `VPLY` came from, so verpixeld shows the panel online even while
+  `/status` answers slowly over Wi-Fi
 - panel buttons go back as `VKEY` to where the last `VPLY` came from; with the wall visualizer on it sends
   `VSPC` (28 bands from what it plays)
 
@@ -48,6 +50,11 @@ through the panel service (`/vp/*`, forwarded to the address verpixeld sends as 
 - **MORE**: sleep timer, A/V sync, alarm (window with hour and minute wheels, weekdays, station, volume,
   fade, "Try it"), which panels play the sound, screen brightness, light sensor, screensaver style, weather
   place, sound output, what the four keys do, Wi-Fi, the verpixeld and camera addresses.
+- **Doorbell and smoke alarm** (`VALR` from verpixeld), over every page and the screensaver: the ring shows
+  the door camera(s) live, "Hold to open" (only when verpixeld says the door can be opened) and "Done", which
+  ends the ring on every panel; smoke pulses red and beeps every 3 s until "Silence" (this panel only). The
+  service plays the gong and the beeps into the sound output, mixed into whatever plays. The alert goes when
+  verpixeld ends it, or 15 s after verpixeld stopped sending it.
 - Screensaver after 30 s without a touch, or a tap on the cover: the wall picture, cover with title and
   spectrum for music and radio, or a big clock with the date and the weather (open-meteo.com). The touch
   that ends it does nothing else (the click that follows is swallowed too).

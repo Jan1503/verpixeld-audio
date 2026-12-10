@@ -74,7 +74,7 @@
 #include "hardware/dma.h"
 #include "hardware/clocks.h"
 
-#define FW_VERSION "35-5.7"   // 5.6 + marks the default layout on the WALL page (VLST byte 10)
+#define FW_VERSION "35-5.8"   // 5.7 + VALV once a second to verpixeld (online while /status is slow)
 
 // The display SPI divides clk_sys by an even number. 120 MHz gives exactly 60 MHz;
 // the stock 150 MHz build lands at 37.5 MHz.
@@ -931,6 +931,17 @@ static void sendKey()
     if (udp_send(g_ctlIp, g_ctlPort, b, sizeof(b))) g_keyLeft = (uint8_t)(g_keyLeft - 1);
 }
 
+// VALV once a second to where the last VPLY came from (verpixeld reads that socket): online there even
+// when /status is slow. Uptime in seconds after the magic.
+static void sendAlive()
+{
+    if (!g_ctlPort) return;
+    uint8_t b[8] = {'V', 'A', 'L', 'V'};
+    uint32_t up = millis() / 1000;
+    memcpy(b + 4, &up, 4);
+    udp_send(g_ctlIp, g_ctlPort, b, sizeof(b));
+}
+
 static void sendFeedback()
 {
     if (!g_havePeer) return;
@@ -1463,6 +1474,11 @@ void loop1()
     if ((uint32_t)(millis() - fb) >= 100) {
         fb = millis();
         sendFeedback();
+        static uint8_t tick = 0;
+        if (++tick >= 10) {
+            tick = 0;
+            sendAlive();
+        }
     }
     sendKey();
     sendSpectrum();

@@ -194,6 +194,71 @@ public sealed class Board : IDisposable
         catch { /* next time */ }
     }
 
+    /// <summary>VALV once a second to verpixeld's control socket: online there even while /status is slow (Wi-Fi).</summary>
+    private void SendAlive()
+    {
+        var to = _ctl;
+        if (to == null) return;
+        try { _udp.Send(PixToneProtocol.AlivePacket((uint)(DateTime.UtcNow - Started).TotalSeconds), to); }
+        catch { /* next second */ }
+    }
+
+    // ---- doorbell and smoke (VALR): the sound here, the picture on the page ----
+    private uint _alertSeen;
+    private int _alertKindSeen, _beepTick;
+
+    /// <summary>Smoke beeps silenced on this panel (until the next alarm).</summary>
+    public bool AlertSilenced { get; private set; }
+
+    public void SilenceAlert()
+    {
+        AlertSilenced = true;
+        LocalChanged?.Invoke();
+    }
+
+    /// <summary>A gong for a new ring, three beeps every 3 s for smoke until silenced; quiet when it is over.</summary>
+    private void TrackAlert(int tick)
+    {
+        var kind = Host.AlertNow;
+        if (kind == 0)
+        {
+            if (_alertKindSeen != 0) LocalChanged?.Invoke();
+            _alertKindSeen = 0;
+            AlertSilenced = false;
+            return;
+        }
+        if (Host.AlertId != _alertSeen || kind != _alertKindSeen)
+        {
+            _alertSeen = Host.AlertId;
+            _alertKindSeen = kind;
+            AlertSilenced = false;
+            _beepTick = tick;
+            if (kind == 1) Gong();
+            else Beeps();
+            LocalChanged?.Invoke();
+        }
+        else if (kind == 2 && !AlertSilenced && tick - _beepTick >= 60)
+        {
+            _beepTick = tick;
+            Beeps();
+        }
+    }
+
+    private void Gong()
+    {
+        Audio.Tone(659.25f, 380);
+        Audio.Tone(523.25f, 700);
+    }
+
+    private void Beeps()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            Audio.Tone(2900, 420);
+            Audio.Tone(0, 180);
+        }
+    }
+
     // ---- volume, screen, output, keys ------------------------------------------------------
 
     public void SetVolume(int volume, bool? muted = null)
@@ -319,6 +384,8 @@ public sealed class Board : IDisposable
                 await Task.Delay(50, _cts.Token).ConfigureAwait(false);
                 if (!Audio.Live && Spectrum.Levels.Any(l => l > 0)) Spectrum.Decay();
                 if (++tick % 10 == 0) TrackLight();
+                if (tick % 20 == 0) SendAlive();
+                TrackAlert(tick);
             }
             catch (OperationCanceledException) { return; }
             catch { /* keep going */ }

@@ -147,6 +147,54 @@ public sealed class AudioPlayer : IDisposable
     }
 
     /// <summary>Frames queued before playing starts (and again after an underrun): the cushion for network jitter.</summary>
+    // ---- tones (doorbell gong, smoke beeps): mixed into the stream, or played alone between streams ----
+    private readonly List<float> _tone = new();
+    private int _tonePos;
+    private DateTime _toneAt = DateTime.MinValue;
+
+    /// <summary>A tone (hz &lt;= 1: a pause) after the ones still waiting, at a fixed level so an alert is heard.</summary>
+    public void Tone(float hz, int ms)
+    {
+        var n = Rate * ms / 1000;
+        var fade = Rate * 5 / 1000;
+        lock (_gate)
+        {
+            if (_tonePos > 0)
+            {
+                _tone.RemoveRange(0, _tonePos);
+                _tonePos = 0;
+            }
+            for (var i = 0; i < n; i++)
+            {
+                var env = Math.Min(1f, Math.Min(i, n - 1 - i) / (float)fade);
+                _tone.Add(hz <= 1 ? 0f : 0.35f * env * MathF.Sin(2 * MathF.PI * hz * i / Rate));
+            }
+            Monitor.Pulse(_gate);
+        }
+    }
+
+    private bool TonePendingLocked => _tonePos < _tone.Count;
+
+    /// <summary>Adds the next tone samples onto a block (both channels).</summary>
+    private void MixTone(byte[] work, int frames)
+    {
+        lock (_gate)
+        {
+            if (!TonePendingLocked) return;
+            for (var i = 0; i < frames && _tonePos < _tone.Count; i++)
+            {
+                var t = (int)(_tone[_tonePos++] * 32767);
+                for (var c = 0; c < 2; c++)
+                {
+                    var o = i * 4 + c * 2;
+                    var v = BinaryPrimitives.ReadInt16LittleEndian(work.AsSpan(o)) + t;
+                    BinaryPrimitives.WriteInt16LittleEndian(work.AsSpan(o), (short)Math.Clamp(v, short.MinValue, short.MaxValue));
+                }
+            }
+            _toneAt = DateTime.UtcNow;
+        }
+    }
+
     private int PrefillFrames => Rate * CushionMs / 1000;
 
     /// <summary>Below this much in the device, an empty queue is a real underrun; above it the writer waits.</summary>
@@ -180,6 +228,7 @@ public sealed class AudioPlayer : IDisposable
                 _reopen = false;
 
                 byte[]? block = null;
+                var toneOnly = false;
                 var queued = 0;
                 lock (_gate)
                 {
@@ -194,6 +243,11 @@ public sealed class AudioPlayer : IDisposable
                         playingSince = DateTime.UtcNow;
                     }
                     if (playing && _queue.Count > 0) block = _queue.Dequeue();
+                    else if (!playing && TonePendingLocked)
+                    {
+                        block = new byte[Frames * 4];
+                        toneOnly = true;
+                    }
                     else if (pcm == IntPtr.Zero) Monitor.Wait(_gate, 100);
                 }
 
@@ -222,7 +276,8 @@ public sealed class AudioPlayer : IDisposable
                     // Not playing (a gap, or filling the cushion): silence keeps the clock running for a
                     // while, so the amplifier does not pop, then the device closes. Keep the device short of
                     // silence so new sound does not wait behind it.
-                    if ((DateTime.UtcNow - LastPacket).TotalMilliseconds > SilenceKeepMs)
+                    if ((DateTime.UtcNow - LastPacket).TotalMilliseconds > SilenceKeepMs &&
+                        (DateTime.UtcNow - _toneAt).TotalMilliseconds > 1500)
                     {
                         Alsa.snd_pcm_close(pcm);
                         pcm = IntPtr.Zero;
@@ -248,10 +303,18 @@ public sealed class AudioPlayer : IDisposable
 
                 var frames = block.Length / 4;
                 Buffer.BlockCopy(block, 0, work, 0, block.Length);
+                if (toneOnly)
+                {
+                    MixTone(work, frames);
+                    if (pcm == IntPtr.Zero) Thread.Sleep(TimeSpan.FromMilliseconds(frames * 1000.0 / Rate));
+                    else Write(pcm, work, frames);
+                    continue;
+                }
                 frames = Correct(pcm, work, frames);
                 if (frames == 0) continue; // skipped: far behind
                 ApplyGain(work, frames, mono);
                 Tap?.Invoke(mono.AsSpan(0, Math.Min(frames, mono.Length)).ToArray());
+                MixTone(work, frames);
 
                 if (pcm == IntPtr.Zero)
                 {

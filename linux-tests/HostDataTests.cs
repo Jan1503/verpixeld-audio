@@ -223,4 +223,26 @@ public class MoreHostDataTests
         Assert.Equal(["*", "My:Net", "70", "WPA2"], WifiService.SplitTerse(@"*:My\:Net:70:WPA2"));
         Assert.Equal(["", "a\\b", "", ""], WifiService.SplitTerse(@":a\\b::"));
     }
+
+    [Fact]
+    public void Alert_comes_through_and_goes_with_kind_none()
+    {
+        var h = new HostData();
+        Assert.True(h.Apply(PixToneProtocol.AlertPacket(7, 1, 1 | 2 | (2 << 2), "Front door")));
+        Assert.Equal(1, h.AlertNow);
+        Assert.Equal(7u, h.AlertId);
+        Assert.Equal("Front door", h.AlertText);
+        Assert.Equal(2, (h.AlertFlags >> 2) & 3);
+        Assert.True(h.Apply(PixToneProtocol.AlertPacket(7, 0, 0, "")));
+        Assert.Equal(0, h.AlertNow);
+    }
+
+    [Fact]
+    public void Alive_packet_carries_the_uptime()
+    {
+        var b = PixToneProtocol.AlivePacket(1234);
+        Assert.Equal(PixToneProtocol.MagicAlive, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(b));
+        Assert.Equal("VALV", System.Text.Encoding.ASCII.GetString(b, 0, 4));
+        Assert.Equal(1234u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(4)));
+    }
 }

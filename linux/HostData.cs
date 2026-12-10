@@ -48,6 +48,16 @@ public sealed class HostData
     public DateTime ClockAt { get; private set; }
     public bool Fill { get; private set; }
 
+    // VALR: the doorbell (kind 1) or a smoke alarm (2), resent about once a second while it lasts
+    public uint AlertId { get; private set; }
+    public int AlertKind { get; private set; }
+    public int AlertFlags { get; private set; }
+    public string AlertText { get; private set; } = "";
+    public DateTime AlertAt { get; private set; } = DateTime.MinValue;
+
+    /// <summary>The alert that holds now: none when verpixeld has not sent VALR for 15 s (it is gone, the alert with it).</summary>
+    public int AlertNow => DateTime.UtcNow - AlertAt < TimeSpan.FromSeconds(15) ? AlertKind : 0;
+
     /// <summary>The list pages (1 favorites, 2 radio, 3 layouts).</summary>
     private readonly PanelListData[] _lists = [new(1), new(2), new(3)];
 
@@ -133,6 +143,26 @@ public sealed class HostData
                     DurationMs = dur;
                     PlayAt = DateTime.UtcNow;
                     if (changed) Bump();
+                }
+                return true;
+
+            case PixToneProtocol.MagicAlert when d.Length >= 10:
+                lock (_gate)
+                {
+                    var id = BinaryPrimitives.ReadUInt32LittleEndian(d[4..]);
+                    var kind = d[8] <= 2 ? d[8] : 0;
+                    int flags = d[9];
+                    var text = Encoding.UTF8.GetString(d[10..]);
+                    var wasOn = AlertNow != 0;
+                    AlertAt = DateTime.UtcNow;
+                    if (id != AlertId || kind != AlertKind || flags != AlertFlags || text != AlertText || wasOn != (kind != 0))
+                    {
+                        AlertId = id;
+                        AlertKind = kind;
+                        AlertFlags = flags;
+                        AlertText = text;
+                        Bump();
+                    }
                 }
                 return true;
 

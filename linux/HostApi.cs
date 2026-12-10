@@ -107,7 +107,7 @@ public sealed class HostApi
                     await PostAsync("/api/audio/mute/toggle", new { });
                     return;
                 }
-                var status = JsonNode.Parse(await _http.GetStringAsync($"{BaseUrl}/api/media/status"));
+                var status = JsonNode.Parse(await _http.GetStringAsync($"{BaseUrl}/api/media/status?lite=true"));
                 var data = status?["data"] ?? status;
                 var vol = (int?)data?["volume"] ?? 50;
                 await PostAsync($"/api/audio/volume?volume={Math.Clamp(vol + step, 0, 100)}", new { });

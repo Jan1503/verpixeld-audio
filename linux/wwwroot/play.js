@@ -68,7 +68,7 @@ async function pollVolume() {
   if (!vpReady()) { window.remoteVolume = null; return; }
   if (sliderBusy.vol) return;
   try {
-    const s = await vp('/api/media/status');
+    const s = await vp('/api/media/status?lite=true');
     const d = s.data || s;
     if (typeof d.volume !== 'number') return;
     const changed = !window.remoteVolume || window.remoteVolume.vol !== d.volume || window.remoteVolume.muted !== !!d.isMuted;
