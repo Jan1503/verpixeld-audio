@@ -15,7 +15,8 @@ looks like the RP2350 boards:
 ## Sound
 
 ALSA through `libasound`: any card, e.g. a MAX98357A on I2S (`dtoverlay=max98357a`) or a USB DAC; the
-output is chosen on the panel (MORE). Packets go into a queue; a thread writes them to the device:
+output is chosen on the panel (MORE). When ALSA's `default` names a card that is not there, the first real
+card plays; `out` in `/status` shows which. Packets go into a queue; a thread writes them to the device:
 
 - 30 ms are queued before playing starts (more on a jittery link: every underrun adds 30 ms, up to 300; a quiet minute takes 10 off). An empty queue is normal for a moment (the next packet is on its
   way): the writer waits while the device still has sound. Only a device about to run dry counts as an
@@ -53,7 +54,8 @@ through the panel service (`/vp/*`, forwarded to the address verpixeld sends as 
 - **Doorbell and smoke alarm** (`VALR` from verpixeld), over every page and the screensaver: the ring shows
   the door camera(s) live, "Hold to open" (only when verpixeld says the door can be opened) and "Done", which
   ends the ring on every panel; smoke pulses red and beeps every 3 s until "Silence" (this panel only). The
-  service plays the gong and the beeps into the sound output, mixed into whatever plays. The alert goes when
+  service plays the gong and the beeps at full volume, also when the panel is muted; whatever plays pauses for
+  them and goes on at its own volume. The alert goes when
   verpixeld ends it, or 15 s after verpixeld stopped sending it.
 - Screensaver after 30 s without a touch, or a tap on the cover: the wall picture, cover with title and
   spectrum for music and radio, or a big clock with the date and the weather (open-meteo.com). The touch
@@ -69,7 +71,7 @@ through the panel service (`/vp/*`, forwarded to the address verpixeld sends as 
 ```powershell
 .\deploy.ps1 -Setup                          # first time: service, kiosk, backlight, Wi-Fi rights, journal in RAM,
                                              # on a reTerminal also rotation, touch and keys (docs/reterminal.md)
-.\deploy.ps1 -PanelHost 192.168.10.69        # later: build linux-arm64, copy, restart
+.\deploy.ps1 -PanelHost <panel-ip>           # later: build linux-arm64, copy, restart
 ```
 
 Settings: `~/.config/verpixeld-audio/settings.json` on the panel. Logs: `journalctl -u verpixeld-audio`.

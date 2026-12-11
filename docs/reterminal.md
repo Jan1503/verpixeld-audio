@@ -70,8 +70,7 @@ LTR-303 at `/sys/bus/iio/devices/iio:device0/in_illuminance_input`; backlight at
 - 2.4 GHz channel 6 is crowded here (8 networks, among them a printer's Wi-Fi Direct at 65 %), and all three
   of the router's networks sit on it; channels 1 and 11 were empty. The ESP32 speaker (2.4 GHz only) loses
   packets in bursts there. Moving the router's 2.4 GHz to channel 1 or 11 is the next thing to try.
-- 01.12.: with channel 6 excluded, two access points of the network (94:2A:6F:7C:23:56 and
-  1C:0B:8B:54:CD:DB) both sat on channel 1. The reTerminal then lost 45 % of its pings to the router over
+- 01.12.: with channel 6 excluded, two access points of the network both sat on channel 1. The reTerminal then lost 45 % of its pings to the router over
   Wi-Fi and dropped the link with reason 34 (too many unacknowledged frames: a disturbed channel). Give each
   access point its own fixed 2.4 GHz channel (1 and 11).
 - The antenna: Seeed's image sets `dtparam=ant2` (the external antenna in the case on the CM4's U.FL

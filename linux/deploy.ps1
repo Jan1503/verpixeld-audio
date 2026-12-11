@@ -42,7 +42,8 @@ rm -rf ~/verpixeld-audio.old
 mv ~/verpixeld-audio.new ~/verpixeld-audio
 '@
 if ($Setup) { $swap += "`nsudo -n sh ~/verpixeld-audio/setup.sh $User" }
-$swap += "`nsudo -n systemctl restart verpixeld-audio`nsleep 3`nsystemctl is-active verpixeld-audio`ncurl -s -m 3 http://localhost:5000/status; echo"
+# The service can take a few seconds on the slow card; "activating" is no failure yet.
+$swap += "`nsudo -n systemctl restart verpixeld-audio`nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do curl -s -m 1 http://localhost:5000/status >/dev/null && break; sleep 1; done`nsystemctl is-active verpixeld-audio`ncurl -s -m 3 http://localhost:5000/status; echo"
 $swap = $swap -replace "`r", ""
 # Passed as base64: piping text to ssh in Windows PowerShell 5.1 prepends a byte-order mark.
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($swap))

@@ -218,17 +218,28 @@
 .alert-title { font-size: 40px; font-weight: bold; }
 .alert-text { font-size: 26px; color: var(--muted); }
 .alert-ago { font-size: 20px; color: var(--muted); }
+.alert-info { flex: 1; min-width: 0; }
+/* the ring: one slim row with the buttons on the right, so the camera gets the rest of the screen */
+.alert.ring { padding: 14px 24px; gap: 12px; }
+.alert.ring .alert-head { height: 84px; flex: none; }
+.alert.ring .alert-info { display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: baseline; }
+.alert.ring .alert-title { font-size: 36px; }
+.alert.ring .alert-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alert.ring .alert-ago { grid-column: 1 / -1; }
 .alert-cams { flex: 1; min-height: 0; display: flex; gap: 16px; justify-content: center; align-items: center; }
-.alert-cam { max-height: 100%; max-width: calc(50% - 8px); border-radius: 14px; background: var(--card); aspect-ratio: 16 / 9; object-fit: cover; }
-.alert-cam:only-child { max-width: 100%; }
-.alert-actions { display: flex; gap: 18px; justify-content: flex-end; }
+.alert-cam { flex: none; border-radius: 14px; background: var(--card); object-fit: cover; }
+.alert-actions { display: flex; gap: 18px; margin-left: auto; flex: none; }
 .alert-btn { height: 84px; min-width: 220px; padding: 0 30px; font-size: 28px; border: 0; border-radius: 16px; background: var(--btn); color: var(--text); }
 .alert-btn.open { background: #1d7a3a; }
 .alert-btn.open.holding { background: #2fae58; transition: background .8s; }
 .alert.smoke { animation: smoke-pulse 1.2s ease-in-out infinite; }
 .alert.smoke .alert-icon { background: #fff; }
-.alert.smoke .alert-title { font-size: 64px; }
-.alert.smoke .alert-text { color: #fff; font-size: 34px; }
-.alert.smoke .alert-cams { flex: 1; }
+/* smoke: where it is must be readable from across the room */
+.alert.smoke .alert-head { flex: 1; flex-direction: column; justify-content: center; text-align: center; gap: 26px; }
+.alert.smoke .alert-info { flex: none; }
+.alert.smoke .alert-title { font-size: 44px; }
+.alert.smoke .alert-text { color: #fff; font-size: 76px; font-weight: bold; line-height: 1.15; overflow-wrap: anywhere; }
+.alert.smoke .alert-actions { margin: 16px 0 0; }
+.alert.smoke .alert-cams { display: none; }
 .alert.smoke .alert-btn { background: rgba(0, 0, 0, .35); }
 @keyframes smoke-pulse { 0%, 100% { background: #3a0606; } 50% { background: #c81e1e; } }

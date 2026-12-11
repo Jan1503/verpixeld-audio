@@ -21,7 +21,11 @@ function alertCamsBuild(n) {
 
 /** Each camera: the next picture as soon as the last one is there. */
 function alertCamLoop(img, i) {
-  const w = alertUi.cams === 1 ? 960 : 600, h = Math.round(w * 9 / 16);
+  // as large as the space under the header allows, 16:9
+  const row = $('alert-cams'), n = alertUi.cams;
+  const w = Math.floor(Math.min((row.clientWidth - 16 * (n - 1)) / n, row.clientHeight * 16 / 9)), h = Math.floor(w * 9 / 16);
+  img.style.width = w + 'px';
+  img.style.height = h + 'px';
   const next = () => {
     if (alertUi.kind !== 1 || !img.isConnected) return;
     const pic = new Image();
@@ -45,6 +49,7 @@ function alertShow(a) {
     $('alert-open').hidden = !(a.flags & 2);
     $('alert-open').textContent = 'Hold to open';
   } else {
+    $('alert-open').hidden = true;   // may still be there from a ring
     alertCamsBuild(0);
   }
 }
@@ -84,6 +89,7 @@ function alertRender() {
 
 $('alert-done').addEventListener('click', () => {
   alertUi.done = true;
+  if (alertUi.kind === 2) send({ t: 'silence' });   // without the page there is no Silence button
   alertHide();
   if (alertUi.id !== null && st && st.alert && st.alert.kind === 1)
     vp('/api/panel/home/alert/dismiss', { method: 'POST' }).catch(() => {});

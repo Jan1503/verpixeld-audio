@@ -213,6 +213,7 @@ public sealed class Board : IDisposable
     public void SilenceAlert()
     {
         AlertSilenced = true;
+        Audio.StopTones();
         LocalChanged?.Invoke();
     }
 
@@ -222,7 +223,11 @@ public sealed class Board : IDisposable
         var kind = Host.AlertNow;
         if (kind == 0)
         {
-            if (_alertKindSeen != 0) LocalChanged?.Invoke();
+            if (_alertKindSeen != 0)
+            {
+                Audio.StopTones();
+                LocalChanged?.Invoke();
+            }
             _alertKindSeen = 0;
             AlertSilenced = false;
             return;
@@ -244,17 +249,20 @@ public sealed class Board : IDisposable
         }
     }
 
+    /// <summary>A quiet test alert (flag bit 7) goes the whole way to the sound card, as silence.</summary>
+    private float ToneHz(float hz) => (Host.AlertFlags & 0x80) != 0 ? 0 : hz;
+
     private void Gong()
     {
-        Audio.Tone(659.25f, 380);
-        Audio.Tone(523.25f, 700);
+        Audio.Tone(ToneHz(659.25f), 380);
+        Audio.Tone(ToneHz(523.25f), 700);
     }
 
     private void Beeps()
     {
         for (var i = 0; i < 3; i++)
         {
-            Audio.Tone(2900, 420);
+            Audio.Tone(ToneHz(2900), 420);
             Audio.Tone(0, 180);
         }
     }

@@ -20,7 +20,7 @@ public static class Status
     public static JsonObject Json(Board board)
     {
         var a = board.Audio;
-        return new JsonObject
+        var json = new JsonObject
         {
             ["kind"] = AudioAnnouncement.KindValue,
             ["board"] = "linux",
@@ -46,17 +46,45 @@ public static class Status
             ["senders"] = board.PcmSourceChanges,
             ["up"] = (long)(DateTime.UtcNow - board.Started).TotalSeconds,
             ["title"] = board.Host.Title,
-            ["out"] = string.IsNullOrEmpty(a.Device) ? "default" : a.Device,
+            ["out"] = string.IsNullOrEmpty(a.Device) ? a.Fallback ?? "default" : a.Device,
             ["audioError"] = a.Error,
             ["peer"] = board.HostAddress,
             ["pics"] = board.Host.PictureCount,
             ["cover"] = board.Host.Cover != null ? 1 : 0,
             ["ui"] = board.UiClients
         };
+        // How it is connected, for verpixeld's panel list: the Wi-Fi signal or the cable.
+        var (ip, nic) = LocalAddress();
+        if (nic != null && WifiSignal(nic) is { } dbm)
+        {
+            json["wifi"] = ip;
+            json["rssi"] = dbm;
+        }
+        else if (nic != null) json["lan"] = ip;
+        return json;
+    }
+
+    /// <summary>The signal of a Wi-Fi interface in dBm from /proc/net/wireless; null for a cable.</summary>
+    private static int? WifiSignal(string nic)
+    {
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/net/wireless").Skip(2))
+            {
+                var f = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (f.Length < 4 || f[0].TrimEnd(':') != nic) continue;
+                return double.TryParse(f[3].TrimEnd('.'), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var level) ? (int)level : null;
+            }
+        }
+        catch { /* not Linux */ }
+        return null;
     }
 
     /// <summary>The first IPv4 address of an interface that is up (not loopback).</summary>
-    public static string LocalIp()
+    public static string LocalIp() => LocalAddress().Ip;
+
+    private static (string Ip, string? Nic) LocalAddress()
     {
         try
         {
@@ -70,10 +98,10 @@ public static class Status
             {
                 var ip = nic.GetIPProperties().UnicastAddresses
                     .FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork);
-                if (ip != null) return ip.Address.ToString();
+                if (ip != null) return (ip.Address.ToString(), nic.Name);
             }
         }
         catch { /* none */ }
-        return "127.0.0.1";
+        return ("127.0.0.1", null);
     }
 }

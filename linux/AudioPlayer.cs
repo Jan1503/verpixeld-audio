@@ -69,7 +69,12 @@ public sealed class AudioPlayer : IDisposable
     public DateTime LastPacket { get; private set; } = DateTime.MinValue;
     public bool Live => DateTime.UtcNow - LastPacket < TimeSpan.FromMilliseconds(250);
     public string? Error { get; private set; }
+    /// <summary>The chosen device; empty for the default.</summary>
     public string Device => _device;
+
+    /// <summary>The card that plays because the default could not be opened.</summary>
+    private volatile string? _fallback;
+    public string? Fallback => _fallback;
 
     /// <summary>Every block that is played, as mono floats, for the spectrum.</summary>
     public Action<float[]>? Tap { get; set; }
@@ -147,12 +152,16 @@ public sealed class AudioPlayer : IDisposable
     }
 
     /// <summary>Frames queued before playing starts (and again after an underrun): the cushion for network jitter.</summary>
-    // ---- tones (doorbell gong, smoke beeps): mixed into the stream, or played alone between streams ----
+    // ---- tones (doorbell gong, smoke beeps): in place of the stream, or alone between streams ----
+
+    /// <summary>Full scale, short of clipping: an alert is as loud as the panel gets, whatever volume and mute say.</summary>
+    private const float ToneLevel = 0.9f;
+
     private readonly List<float> _tone = new();
     private int _tonePos;
     private DateTime _toneAt = DateTime.MinValue;
 
-    /// <summary>A tone (hz &lt;= 1: a pause) after the ones still waiting, at a fixed level so an alert is heard.</summary>
+    /// <summary>A tone (hz &lt;= 1: a pause) after the ones still waiting, at full volume. The stream is silent meanwhile.</summary>
     public void Tone(float hz, int ms)
     {
         var n = Rate * ms / 1000;
@@ -167,15 +176,25 @@ public sealed class AudioPlayer : IDisposable
             for (var i = 0; i < n; i++)
             {
                 var env = Math.Min(1f, Math.Min(i, n - 1 - i) / (float)fade);
-                _tone.Add(hz <= 1 ? 0f : 0.35f * env * MathF.Sin(2 * MathF.PI * hz * i / Rate));
+                _tone.Add(hz <= 1 ? 0f : ToneLevel * env * MathF.Sin(2 * MathF.PI * hz * i / Rate));
             }
             Monitor.Pulse(_gate);
         }
     }
 
+    /// <summary>Drops the tones still waiting (the alert was answered or silenced).</summary>
+    public void StopTones()
+    {
+        lock (_gate)
+        {
+            _tone.Clear();
+            _tonePos = 0;
+        }
+    }
+
     private bool TonePendingLocked => _tonePos < _tone.Count;
 
-    /// <summary>Adds the next tone samples onto a block (both channels).</summary>
+    /// <summary>Puts the next tone samples in place of a block's sound (both channels).</summary>
     private void MixTone(byte[] work, int frames)
     {
         lock (_gate)
@@ -183,13 +202,9 @@ public sealed class AudioPlayer : IDisposable
             if (!TonePendingLocked) return;
             for (var i = 0; i < frames && _tonePos < _tone.Count; i++)
             {
-                var t = (int)(_tone[_tonePos++] * 32767);
-                for (var c = 0; c < 2; c++)
-                {
-                    var o = i * 4 + c * 2;
-                    var v = BinaryPrimitives.ReadInt16LittleEndian(work.AsSpan(o)) + t;
-                    BinaryPrimitives.WriteInt16LittleEndian(work.AsSpan(o), (short)Math.Clamp(v, short.MinValue, short.MaxValue));
-                }
+                var t = (short)(_tone[_tonePos++] * 32767);
+                BinaryPrimitives.WriteInt16LittleEndian(work.AsSpan(i * 4), t);
+                BinaryPrimitives.WriteInt16LittleEndian(work.AsSpan(i * 4 + 2), t);
             }
             _toneAt = DateTime.UtcNow;
         }
@@ -387,10 +402,35 @@ public sealed class AudioPlayer : IDisposable
         }
     }
 
+    /// <summary>
+    ///     Opens the chosen device. ALSA's "default" can name a card that is not there (the reTerminal image's
+    ///     asound.conf wants a microphone hat): then the first real card plays, an alarm must not stay silent.
+    /// </summary>
     private IntPtr Open(out string error)
     {
+        var chosen = string.IsNullOrWhiteSpace(_device) ? "" : _device;
+        var name = chosen.Length > 0 ? chosen : _fallback ?? "default";
+        var pcm = OpenDevice(name, out error);
+        if (pcm != IntPtr.Zero || chosen.Length > 0 || error.StartsWith("libasound", StringComparison.Ordinal)) return pcm;
+        _fallback = null;
+        foreach (var (device, _) in Cards())
+        {
+            pcm = OpenDevice(device, out var why);
+            if (pcm == IntPtr.Zero)
+            {
+                error += "; " + why;
+                continue;
+            }
+            _fallback = device;
+            error = "";
+            return pcm;
+        }
+        return IntPtr.Zero;
+    }
+
+    private static IntPtr OpenDevice(string name, out string error)
+    {
         error = "";
-        var name = string.IsNullOrWhiteSpace(_device) ? "default" : _device;
         try
         {
             var rc = Alsa.snd_pcm_open(out var pcm, name, 0, 0);
