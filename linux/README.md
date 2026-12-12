@@ -60,6 +60,10 @@ through the panel service (`/vp/*`, forwarded to the address verpixeld sends as 
 - Screensaver after 30 s without a touch, or a tap on the cover: the wall picture, cover with title and
   spectrum for music and radio, or a big clock with the date and the weather (open-meteo.com). The touch
   that ends it does nothing else (the click that follows is swallowed too).
+- With several walls the header shows the name of the wall this panel controls. A tap opens a live picture of each
+  wall to choose another one; the page then starts over with that wall's lists and stations. The sound does not move
+  along (it is set in verpixeld); if it comes from another wall, the header says so. verpixeld keeps the choice.
+- A verpixeld address set by hand on MORE replaces computer and port only. Which wall it is comes from verpixeld.
 - Long names scroll back and forth; the WALL page marks the default layout.
 - Wi-Fi through NetworkManager (`nmcli`) with an on-screen keyboard; the setup grants the service user the
   NetworkManager actions (polkit) and turns Wi-Fi power saving off.

@@ -41,6 +41,7 @@ app.UseStaticFiles(new StaticFileOptions
 
 // verpixeld's API for the page (radio search, music, library, layouts, alarms), see HostApi.
 app.Map("/vp/{**path}", (HttpContext ctx, string? path) => hostApi.Forward(ctx, path ?? ""));
+app.MapGet("/walls/{wall}/{**path}", (HttpContext ctx, string wall, string? path) => hostApi.ForwardWall(ctx, wall, path ?? ""));
 app.Map("/cam/{**path}", (HttpContext ctx, string? path) => hostApi.ForwardCameras(ctx, path ?? ""));
 
 app.MapGet("/status", () => Results.Text(Status.Json(board).ToJsonString(), "application/json"));

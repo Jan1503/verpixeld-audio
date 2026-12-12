@@ -135,7 +135,7 @@ function renderMore() {
 }
 
 $('vp-url-edit').addEventListener('click', () => openEntry({
-  title: 'verpixeld address (empty: what verpixeld sends)', action: 'Save', value: st && st.vpUrlSet || '',
+  title: 'verpixeld address, e.g. https://host:5006 (empty: what verpixeld sends)', action: 'Save', value: st && st.vpUrlSet || '',
   onDone: v => send({ t: 'set', vpUrl: v })
 }));
 $('cam-url-edit').addEventListener('click', () => openEntry({

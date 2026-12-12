@@ -35,9 +35,22 @@ public sealed class HostApi
         _http.DefaultRequestHeaders.Add("X-Allow-HTTP", "1");
     }
 
-    /// <summary>The address in use: set by hand, else what verpixeld sent.</summary>
-    public string? BaseUrl =>
-        !string.IsNullOrWhiteSpace(_board.Settings.VerpixeldUrl) ? _board.Settings.VerpixeldUrl : _board.Host.HostUrl?.TrimEnd('/');
+    /// <summary>The address of the wall this panel shows.</summary>
+    public string? BaseUrl => Combine(_board.Settings.VerpixeldUrl, _board.Host.HostUrl);
+
+    /// <summary>
+    ///     An address set by hand replaces computer and port only. Which wall it is (the path, /wall/&lt;id&gt;) always
+    ///     comes from verpixeld, or the panel could not change its wall.
+    /// </summary>
+    internal static string? Combine(string? byHand, string? sent)
+    {
+        sent = sent?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(byHand)) return sent;
+        byHand = byHand.TrimEnd('/');
+        return Uri.TryCreate(sent, UriKind.Absolute, out var s) && Uri.TryCreate(byHand, UriKind.Absolute, out var h)
+            ? h.GetLeftPart(UriPartial.Authority) + s.AbsolutePath.TrimEnd('/')
+            : byHand;
+    }
 
     /// <summary>go2rtc for the camera page: set by hand, else verpixeld's host on port 1984.</summary>
     public string? CamerasUrl
@@ -51,6 +64,11 @@ public sealed class HostApi
 
     /// <summary>Forwards one request from the page to verpixeld.</summary>
     public Task Forward(HttpContext ctx, string path) => Forward(ctx, path, BaseUrl, "verpixeld has not sent its address yet");
+
+    /// <summary>Forwards a request to any wall, for the pictures to choose from.</summary>
+    public Task ForwardWall(HttpContext ctx, string wall, string path) => Forward(ctx, $"wall/{Uri.EscapeDataString(wall)}/{path}",
+        Uri.TryCreate(BaseUrl, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : null,
+        "verpixeld has not sent its address yet");
 
     /// <summary>Forwards a request to go2rtc (the camera list; pictures and video load directly).</summary>
     public Task ForwardCameras(HttpContext ctx, string path) => Forward(ctx, path, CamerasUrl, "no camera address");

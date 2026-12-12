@@ -10,6 +10,7 @@
 <body>
   <header class="top">
     <span id="clock" class="clock">--:--</span>
+    <button id="wall-pick-open" class="wall-pick" hidden></button>
     <span id="top-title" class="top-title"></span>
     <span class="top-right">
       <span id="vol-badge" class="badge"></span>
@@ -307,6 +308,16 @@
     <div id="pick-list" class="rows pick-list"></div>
   </div>
 
+  <!-- Which wall this panel shows -->
+  <div id="walls" class="overlay">
+    <div class="overlay-head">
+      <span class="wifi-title">Walls</span>
+      <span id="walls-hint" class="hint walls-hint"></span>
+      <button class="toggle" id="walls-close">Close</button>
+    </div>
+    <div id="walls-grid" class="walls-grid"></div>
+  </div>
+
   <!-- Camera live -->
   <div id="cam-live" class="overlay cam-live">
     <video id="cam-video" autoplay muted playsinline></video>
@@ -344,5 +355,6 @@
   <script src="play.js"></script>
   <script src="favs.js"></script>
   <script src="alert.js"></script>
+  <script src="walls.js"></script>
 </body>
 </html>
