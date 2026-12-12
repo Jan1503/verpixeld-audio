@@ -29,7 +29,7 @@ The 10.1" ESP32-P4 touch panel has its own repository, too: **[Regie](https://gi
 Firmware versions on the boot screen: `28-1.3` and `35-5.8`.
 
 verpixeld can drive several panels at once (Settings → Panels): each one is a remote with cover and
-wall picture, the ones marked for sound play it from one schedule, and each has its own picture width and
+wall picture, the ones marked for sound play it from one schedule, with several walls each panel has its wall for the picture and its wall for the sound, and each has its own picture width and
 "Dim with wall".
 
 | Board | Screen | Sound | Wall picture |
